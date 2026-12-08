@@ -623,6 +623,10 @@ d'un document :
   que le remplissage du journal par la même clé. **Le widget ne peut rien y faire** (le défaut est dans le contrôle de droits
   de Grist) ; à signaler à Grist Labs et à l'administrateur de l'instance ; en cas de gel, faire recharger le document
   (l'administrateur de l'instance, ou sa mise en veille) et, si la clé a pu fuiter, couper puis refaire le lien de la réception.
+  **Corrigé par Grist 1.7.23** (vérifié le 8 décembre 2026, version de DINUM, même sonde) : Grist refuse désormais d'office toute
+  écriture dans les tables de métadonnées à qui n'a pas le droit de structure, donc aussi à la clé d'un formulaire (403,
+  « Blocked by full structure access rules ») ; le moteur ne se fige plus, les six essais de la sonde sont refusés. Ce qui précède
+  reste vrai pour une instance en 1.7.22 ou plus ancienne.
 - **Nom du document de la SOURCE (0.13.5)** : saisi par la personne, il n'est pas vérifié ; qui fait une
   invitation peut y écrire ce qu'il veut (comme l'e-mail et le nom de l'export) et faire passer son document
   pour un autre auprès d'une CIBLE peu attentive. Le lien mène à l'identifiant réel du document, l'infobulle
