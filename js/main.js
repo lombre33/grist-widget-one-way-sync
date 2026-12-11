@@ -26,6 +26,8 @@ import { installSafetyNet } from './safety-net.js';
 const $ = id => document.getElementById(id);
 const RETRY_MS = 3000; // Grist injoignable un instant : nouvel essai de l'onglet
 const START_MS = 15000; // au démarrage, au-delà : Grist est injoignable
+const AUTO_RETRY_MS = 20000; // onglet que Grist ne laisse pas charger : le widget vérifie tout seul si cela a repris
+const AUTO_RETRIES = 15; // quinze vérifications (cinq minutes), puis seule la personne relance
 
 // L'API des widgets vient de l'instance qui affiche le widget, si elle est dans la liste ; sinon
 // de la première instance de la liste. Jamais d'une adresse choisie par la page qui encadre.
@@ -72,9 +74,45 @@ async function select(tab, retry = true) {
       await sleep(RETRY_MS);
       return view.isConnected ? select(tab, false) : undefined;
     }
-    view.replaceChildren(message('err', errorText(e)));
+    view.replaceChildren(unreachable(e) ? unreachablePanel(tab, view, e) : message('err', errorText(e)));
   }
   return undefined;
+}
+
+// Un onglet que Grist ne laisse pas charger : sa requête n'a pas de réponse lisible (jeton refusé, mandataire ou pare-feu qui bloque
+// ou redirige : sur DINUM, le 11 décembre 2026, `GET …/webhooks` rendait un 302 sans en-tête CORS). Jamais une impasse : ce que cela
+// veut dire, un bouton pour réessayer, une vérification toute seule (onglet Envoyer : la liste des webhooks), ce qui se règle quand
+// même dans Grist (ses réglages ne passent pas par le widget), de quoi lire le code d'état, et le diagnostic à copier.
+function unreachablePanel(tab, view, e) {
+  const status = el('p', { class: 'muted small', role: 'status', 'data-unreachable-status': '' }, tab === 'send' ? t('unreachable.auto', { s: AUTO_RETRY_MS / 1000 }) : null);
+  const retry = el('button', { class: 'btn', type: 'button', onclick: () => select(tab) }, icon('refresh'), t('unreachable.retry'));
+  const list = keys => el('ol', { class: 'small' }, keys.map(key => el('li', {}, t(key))));
+  const fold = (title, ...nodes) => el('details', {}, el('summary', { class: 'small' }, t(title)), ...nodes);
+  // Les réglages d'envoi de Grist (webhooks) ne passent pas par le widget : seul l'onglet Envoyer a de quoi les montrer. Ouvert d'emblée :
+  // c'est ce qui débloque la personne en attendant.
+  const inGrist = tab === 'send' ? fold('unreachable.grist.title', list(['unreachable.grist.1', 'unreachable.grist.2', 'unreachable.grist.3'])) : null;
+  if (inGrist) inGrist.open = true;
+  const admin = fold('unreachable.admin.title', el('p', { class: 'small' }, t('unreachable.admin.body')));
+  if (tab === 'send') watchWebhooks(view, status);
+  return el('div', { 'data-unreachable': tab },
+    message('err', errorText(e), t('unreachable.title')), el('div', { class: 'card-actions' }, retry), status, inGrist, admin,
+    el('div', { class: 'form' }, diagnosticBlock()));
+}
+
+// Onglet Envoyer : relit la liste des webhooks toutes les AUTO_RETRY_MS ; dès qu'elle revient, l'onglet se charge. S'arrête quand
+// l'écran n'est plus celui-ci, ou après AUTO_RETRIES essais. Une page cachée n'essaie pas (et ne compte pas).
+function watchWebhooks(view, status, tries = 0) {
+  setTimeout(async () => {
+    if (!view.isConnected) return;
+    if (document.hidden) return watchWebhooks(view, status, tries);
+    const back = (await isOwnerHere()) !== null;
+    if (!view.isConnected) return;
+    if (back) return select('send');
+    status.textContent = tries + 1 < AUTO_RETRIES
+      ? t('unreachable.last', { time: new Date().toLocaleTimeString(LANG), s: AUTO_RETRY_MS / 1000 })
+      : t('unreachable.stopped');
+    if (tries + 1 < AUTO_RETRIES) watchWebhooks(view, status, tries + 1);
+  }, AUTO_RETRY_MS);
 }
 
 function showHome(notOwner = false) {
