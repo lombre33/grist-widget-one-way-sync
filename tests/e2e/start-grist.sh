@@ -2,6 +2,8 @@
 # Lance un Grist jetable (image officielle) pour le test d'intégration, crée un utilisateur de
 # test, sa clé d'API et un site d'équipe (seul un site d'équipe accepte l'écriture anonyme par
 # formulaire). Écrit l'adresse, la clé et l'équipe dans tests/e2e/.env.json.
+# GRIST_EGRESS_ALLOWED_INTERNAL_IPS=* : les builds récents de Grist (« latest » du 11 décembre 2026, après la 1.7.23) refusent par défaut tout
+# webhook vers une adresse interne, et ceux de ces essais visent localhost (statut « invalid », envoi abandonné sans nouvel essai). La 1.7.23 ignore la variable.
 # Usage : tests/e2e/start-grist.sh   (Docker requis ; GRIST_IMAGE=mirror.gcr.io/gristlabs/grist:latest
 # si Docker Hub limite les téléchargements)
 # Variante des tests de charge (tests/e2e/charge.mjs, CHAOS=1) : un second Grist derrière un mandataire qui
@@ -28,6 +30,7 @@ docker run -d --name "$CONTAINER" -p "$INTERNAL_PORT:$INSIDE_PORT" -e PORT="$INS
   -e GRIST_IN_SERVICE=true -e GRIST_DEFAULT_EMAIL="$EMAIL" -e GRIST_TEST_LOGIN=1 -e GRIST_ORG_IN_PATH=true \
   -e APP_HOME_URL="http://localhost:$PORT" \
   -e ALLOWED_WEBHOOK_DOMAINS="${WEBHOOK_DOMAINS:-localhost:$PORT}" \
+  -e GRIST_EGRESS_ALLOWED_INTERNAL_IPS='*' \
   ${GRIST_IMAGE:-gristlabs/grist:latest} >/dev/null
 
 # Avec un mandataire (PORT différent du port interne), les envois de webhooks visent http://localhost:$PORT depuis
