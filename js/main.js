@@ -5,17 +5,17 @@ import { LANG, t, translatePage } from './i18n.js';
 import { applyTheme, readPref, wizardAsked, writePref } from './prefs.js';
 import { sleep } from './engine/logic/common.js';
 import { ownsSync } from './engine/logic/strays.js';
-import { isReadOnly, readSchema } from './grist.js';
+import { clearWebhookQueue, isReadOnly, readSchema } from './grist.js';
 import { readSourceNote } from './engine/source/synchro.js';
 import { receivedJournals } from './engine/logic/received.js';
 import { readLost } from './engine/target/lost.js';
-import { copyField, el, errorText, icon, message, noteError, openModal, unreachable } from './ui.js';
+import { confirmDialog, copyField, el, errorText, icon, message, noteError, openModal, unreachable } from './ui.js';
 import { startOfferNotice } from './tab-link-ui.js';
 import { diagnostic } from './diagnostic.js';
 import { roleGuide } from './guide.js';
 import { accessHelp, tutorialView } from './tutorial.js';
 import { isOwnerHere, lostSynchro, reinforceFacts, refreshSource, renderSource } from './source/tab.js';
-import { startAutoCatchUp } from './engine/source/resend.js';
+import { markServedToResend, startAutoCatchUp } from './engine/source/resend.js';
 import { receiveOffered, refreshTarget, reinforceReceptions, renderTarget } from './target/tab.js';
 import { newsSeen, openNews } from './news.js';
 import { consolidateAll, startAutoConsolidation } from './engine/target/loop.js';
@@ -28,6 +28,7 @@ const RETRY_MS = 3000; // Grist injoignable un instant : nouvel essai de l'ongle
 const START_MS = 15000; // au démarrage, au-delà : Grist est injoignable
 const AUTO_RETRY_MS = 20000; // onglet que Grist ne laisse pas charger : le widget vérifie tout seul si cela a repris
 const AUTO_RETRIES = 15; // quinze vérifications (cinq minutes), puis seule la personne relance
+let queueCleared = null; // file d'envoi vidée depuis le panneau « ne peut pas se charger » : { at, marked }, redit si l'onglet ne se charge toujours pas
 
 // L'API des widgets vient de l'instance qui affiche le widget, si elle est dans la liste ; sinon
 // de la première instance de la liste. Jamais d'une adresse choisie par la page qui encadre.
@@ -85,7 +86,13 @@ async function select(tab, retry = true) {
 // même dans Grist (ses réglages ne passent pas par le widget), de quoi lire le code d'état, et le diagnostic à copier.
 function unreachablePanel(tab, view, e) {
   const status = el('p', { class: 'muted small', role: 'status', 'data-unreachable-status': '' }, tab === 'send' ? t('unreachable.auto', { s: AUTO_RETRY_MS / 1000 }) : null);
+  const done = el('p', { class: 'small', role: 'status', 'data-queue-result': '' }, queueCleared
+    ? t(queueCleared.marked ? 'unreachable.queue.done' : 'unreachable.queue.doneUnmarked', { time: queueCleared.at.toLocaleTimeString(LANG) }) : null);
   const retry = el('button', { class: 'btn', type: 'button', onclick: () => select(tab) }, icon('refresh'), t('unreachable.retry'));
+  // Le geste que la personne ferait dans Grist, sans la liste des webhooks (il n'en a pas besoin : la file est celle du document).
+  const unblock = tab === 'send'
+    ? el('button', { class: 'btn', type: 'button', 'data-clear-queue': '', onclick: ev => clearQueueFrom(ev.currentTarget, done, tab) }, icon('unblock'), t('unreachable.queue.button'))
+    : null;
   const list = keys => el('ol', { class: 'small' }, keys.map(key => el('li', {}, t(key))));
   const fold = (title, ...nodes) => el('details', {}, el('summary', { class: 'small' }, t(title)), ...nodes);
   // Les réglages d'envoi de Grist (webhooks) ne passent pas par le widget : seul l'onglet Envoyer a de quoi les montrer. Ouvert d'emblée :
@@ -95,8 +102,33 @@ function unreachablePanel(tab, view, e) {
   const admin = fold('unreachable.admin.title', el('p', { class: 'small' }, t('unreachable.admin.body')));
   if (tab === 'send') watchWebhooks(view, status);
   return el('div', { 'data-unreachable': tab },
-    message('err', errorText(e), t('unreachable.title')), el('div', { class: 'card-actions' }, retry), status, inGrist, admin,
+    message('err', errorText(e), t('unreachable.title')), el('div', { class: 'card-actions' }, retry, unblock), status, done, inGrist, admin,
     el('div', { class: 'form' }, diagnosticBlock()));
+}
+
+// « Débloquer la file d'envoi » depuis le panneau : la file d'envoi de Grist est commune au document, un envoi en échec (réception
+// supprimée, webhook effacé à la main : Grist ne l'arrête pas pour autant) retient tous les autres, et ses requêtes de gestion
+// (liste des webhooks comprise) attendent la même serrure du document, 15 secondes au plus chacune. Vider cette file ne demande
+// pas la liste des webhooks : une seule requête. Après, les lots des exports servis sont marqués à renvoyer (ce qui était en
+// attente est perdu pour les destinataires qui existent encore), puis l'onglet est rechargé. Rien n'est tu : un refus ou un
+// silence de Grist est dit, la file reste comme elle est.
+async function clearQueueFrom(button, done, tab) {
+  const body = [el('p', {}, t('unreachable.queue.body.1')), el('p', {}, t('unreachable.queue.body.2'))];
+  if (!(await confirmDialog({ title: t('unreachable.queue.title'), body, confirmLabel: t('unreachable.queue.confirm') }))) return;
+  button.disabled = true;
+  done.textContent = t('unreachable.queue.running');
+  try {
+    await clearWebhookQueue();
+  } catch (e) {
+    noteError(e);
+    done.textContent = t('unreachable.queue.failed', { cause: errorText(e) });
+    button.disabled = false;
+    return;
+  }
+  let marked = true;
+  try { await markServedToResend(); } catch (e) { noteError(e); marked = false; }
+  queueCleared = { at: new Date(), marked };
+  await select(tab);
 }
 
 // Onglet Envoyer : relit la liste des webhooks toutes les AUTO_RETRY_MS ; dès qu'elle revient, l'onglet se charge. S'arrête quand

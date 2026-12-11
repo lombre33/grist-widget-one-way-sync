@@ -6,7 +6,10 @@
 //   1. webhooks injoignables : l'onglet Envoyer montre le panneau « Cet onglet ne peut pas se charger » (requête nommée, jamais le jeton),
 //      ses consignes pour agir dans Grist, de quoi lire le code d'état, et « Réessayer maintenant » ;
 //   2. le bouton, tant que c'est coupé : le panneau revient ;
-//   3. la liste revient : l'onglet se charge seul (vérification automatique, ramenée à 3 s ici), sans clic ni rechargement.
+//   3. « Débloquer la file d'envoi » (Antoine, 11 décembre : « il faudrait que le widget puisse faire ces manips » ; il avait effacé le
+//      webhook dans Grist mais pas la file d'attente) : après confirmation, `DELETE /webhooks/queue` part (aucune liste de webhooks
+//      nécessaire), le renvoi ne peut pas être préparé tant que la liste est coupée et le panneau le dit, sans rien taire ;
+//   4. la liste revient : l'onglet se charge seul (vérification automatique, ramenée à 3 s ici), sans clic ni rechargement.
 // Usage : tests/e2e/start-grist.sh, puis `PORT=8753 node tests/e2e/tools/probe-webhooks-unreachable.mjs` (`SHOTS=<dossier>` : une capture).
 import assert from 'node:assert/strict';
 import { createHarness, log } from '../harness.mjs';
@@ -42,6 +45,23 @@ try {
   await panel.waitFor({ timeout: 60000 });
   console.log('ATTENDU : toujours coupé, le panneau revient après le bouton … OUI');
 
+  // Le geste de la personne dans Grist, fait par le widget : la file du document est vidée sans lire la liste des webhooks.
+  const queueCalls = [];
+  p.sv.page.on('request', r => { if (r.method() === 'DELETE' && /\/webhooks\/queue(\?|$)/.test(r.url())) queueCalls.push(r.url().replace(/auth=[^&]+/, 'auth=…')); });
+  await p.sv.button('Débloquer la file d’envoi').click();
+  await p.sv.dialog().getByText(/abandonne tous les envois en attente/).waitFor({ timeout: 15000 });
+  await p.sv.dialogButton('Annuler').click();
+  assert.equal(queueCalls.length, 0, 'Annuler ne vide rien');
+  await p.sv.button('Débloquer la file d’envoi').click();
+  await p.sv.dialogButton('Débloquer la file').click();
+  await p.sv.widget().locator('[data-queue-result]').getByText(/File d’envoi vidée à/).waitFor({ timeout: 60000 });
+  const result = (await p.sv.widget().locator('[data-queue-result]').innerText()).replace(/\s+/g, ' ');
+  log(`Après le bouton : ${result}`);
+  assert.equal(queueCalls.length, 1, `une seule requête pour vider la file : ${queueCalls.join(' | ')}`);
+  assert.ok(/n’a pas pu être préparé/.test(result), 'le renvoi non préparé (liste coupée) est dit, pas tu');
+  assert.ok(await panel.isVisible(), 'le panneau reste (la liste est toujours coupée)');
+  console.log('ATTENDU : confirmation, une requête DELETE /webhooks/queue, renvoi non préparé dit, panneau gardé … OUI');
+
   // L'essai automatique relit la liste : il le dit, puis, la liste revenue, l'onglet se charge seul.
   await p.sv.widget().locator('[data-unreachable-status]').getByText(/Dernier essai à/).waitFor({ timeout: 30000 });
   console.log('ATTENDU : l’essai automatique dit l’heure du dernier essai … OUI');
@@ -49,6 +69,21 @@ try {
   await p.sv.widget().getByText('1 destinataire').first().waitFor({ timeout: 60000 });
   assert.equal(await panel.count(), 0, 'le panneau a disparu');
   console.log('ATTENDU : la liste revient, l’onglet Envoyer se charge seul (carte de l’export visible) … OUI');
+
+  // Cas heureux : seule la lecture de la liste est coupée ; dès que la file est vidée elle revient, le renvoi est donc préparé
+  // (`markServedToResend`), l'onglet se charge et l'historique de l'export garde l'événement « file vidée, tout est renvoyé ».
+  blocked = true;
+  queueCalls.length = 0;
+  p.sv.page.on('request', r => { if (r.method() === 'DELETE' && /\/webhooks\/queue(\?|$)/.test(r.url())) blocked = false; });
+  await p.sv.openTab(p.src.url, 'Envoyer');
+  await panel.waitFor({ timeout: 60000 });
+  await p.sv.button('Débloquer la file d’envoi').click();
+  await p.sv.dialogButton('Débloquer la file').click();
+  await p.sv.widget().getByText('1 destinataire').first().waitFor({ timeout: 60000 });
+  assert.equal(queueCalls.length, 1, 'une seule requête pour vider la file');
+  const history = (await p.sv.widget().locator('body').evaluate(node => node.textContent)).replace(/\s+/g, ' ');
+  assert.ok(/File d’envoi vidée, tout est renvoyé/.test(history), 'l’historique de l’export garde la file vidée et le renvoi préparé');
+  console.log('ATTENDU : liste revenue après le vidage : renvoi préparé (historique), l’onglet se charge … OUI');
   assert.deepEqual(h.problems, [], `aucune erreur du widget en console : ${h.problems.join(' | ')}`);
 } finally {
   await h.close();

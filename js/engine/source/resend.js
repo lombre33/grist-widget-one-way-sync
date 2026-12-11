@@ -46,6 +46,11 @@ async function waitForQueue(hookIds) {
 // servis : le rattrapage les renvoie ensuite.
 export async function clearAndMark() {
   await clearWebhookQueue();
+  await markServedToResend();
+}
+
+// Seconde moitié de `clearAndMark`, seule quand la file a déjà été vidée : les lots des exports servis repartent en entier.
+export async function markServedToResend() {
   const [rows, hooks] = await Promise.all([syncRows(), readHooks()]);
   const served = rows.filter(r => r[TYPE_COL] === KIND.lot && hooks.of(r[EXPORT_COL]).some(h => h.fields.enabled));
   await writeSync(served.map(r => r.id), { [MISSING_COL]: RESEND_ALL });
