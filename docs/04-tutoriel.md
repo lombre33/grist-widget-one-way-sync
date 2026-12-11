@@ -419,7 +419,11 @@ demande où la ranger, dans une fenêtre qui s'ouvre seule :
   va chaque colonne envoyée (la même, une autre, ou une nouvelle) et par quelle colonne **rattacher
   les lignes déjà là** : une ligne déjà présente dont cette colonne a la même valeur qu'une ligne
   reçue est mise à jour au lieu d'être doublée. Ici, `Ville` va dans `Commune`, et Lyon, déjà là
-  avec une note, est rattachée ;
+  avec une note, est rattachée. La colonne de rattachement doit **recevoir une colonne envoyée** :
+  rangez d'abord la colonne clé de la SOURCE (un code, un numéro…) dans la colonne qui contient la
+  même clé chez vous, puis choisissez cette colonne ; seules celles qui reçoivent quelque chose sont
+  proposées. Pour ajouter une colonne aux lignes que vous avez déjà (des montants, par exemple),
+  rattachez par la colonne clé et laissez « Nouvelle colonne » pour les montants ;
 - **Refuser** : ses lignes sont effacées du journal à mesure qu'elles arrivent ;
 - **Plus tard** : la table reste proposée sur la carte, ses lignes attendent dans le journal.
 

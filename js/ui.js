@@ -422,6 +422,13 @@ export function pickField({ items, value, label, onChange = () => {} }) {
     if (e.key === 'Enter' && e.target === filter) { e.preventDefault(); const first = list.querySelector('.pick-option'); if (first) first.click(); }
   });
   field.value = () => current;
+  // Remplace la liste des choix (une liste qui dépend d'un autre champ de la fenêtre). Un choix qui n'y est plus revient au premier.
+  field.setItems = (next) => {
+    items.splice(0, items.length, ...next);
+    if (!items.some(it => it.value === current)) current = items.length ? items[0].value : '';
+    showChoice();
+    if (!panel.classList.contains('hidden')) render();
+  };
   return field;
 }
 

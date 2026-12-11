@@ -12,7 +12,8 @@ import { checkDests } from '../engine/target/dest.js';
 import { prepareDest, storeKey, updateJournalNote } from '../engine/target/journals.js';
 import { keySlot, missingColumns, receivedDests, receivedJournals, receivedKey } from '../engine/logic/received.js';
 import { consolidateAll } from '../engine/target/loop.js';
-import { backButton, confirmDialog, el, laterButton, message, openModal, pickField, run, withHelp } from '../ui.js';
+import { backButton, confirmDialog, el, failure, laterButton, message, openModal, pickField, run, withHelp } from '../ui.js';
+import { idleText, keptMatch, matchChoices } from './match.js';
 import { stepHelp } from '../tutorial.js';
 import { t, typeName } from '../i18n.js';
 
@@ -38,6 +39,8 @@ export function destField(schema, table) {
 // commune qui rattache les lignes déjà là au lieu de les doubler. `read()` rend { map, match } ;
 // `issues()` : les colonnes d'ici dont le type ne convient pas à ce qui est envoyé (voir fitIssues), dites
 // sous les champs à mesure que la personne choisit, et à confirmer avant de continuer (`confirmFit`).
+// La colonne de rattachement doit recevoir une colonne envoyée (js/target/match.js) : la liste ne propose que celles-là, se
+// refait quand la personne change où va une colonne, et dit celles qui n'en reçoivent aucune.
 export function mappingBlock(schema, table, dest, columns) {
   const hereCols = schema.columns(dest);
   const destCols = hereCols.filter(c => !c.isFormula && c.colId !== KEY_COL).map(c => c.colId);
@@ -50,25 +53,41 @@ export function mappingBlock(schema, table, dest, columns) {
     field: pickField({
       label: c.id, value: destCols.includes(c.id) ? c.id : '',
       items: [...(destCols.includes(c.id) ? [] : [{ value: '', label: t('recv.col.new', { col: c.id }) }]), ...destCols.map(d => ({ value: d, label: d }))],
-      onChange: refresh,
+      onChange: () => { refresh(); refreshMatch(); },
     }),
   }));
   const mapNow = () => Object.fromEntries(maps.map(m => [m.id, m.field.value() || m.id]));
+  const matchItems = offered => [{ value: '', label: t('recv.match.none') }, ...offered.map(d => ({ value: d, label: d }))];
   const match = pickField({
-    label: t('recv.match'), value: '',
-    items: [{ value: '', label: t('recv.match.none') }, ...destCols.map(d => ({ value: d, label: d }))],
+    label: t('recv.match'), value: '', items: matchItems(matchChoices(destCols, mapNow()).offered),
+    onChange: () => { lost = ''; refreshMatch(); },
   });
+  const matchNotes = el('div', { class: 'fit-notes' });
+  let lost = '';
+  // Après chaque changement de rangement : la liste suit, un choix qui ne reçoit plus rien est retiré (et dit), les colonnes qui ne
+  // reçoivent rien sont dites sous la liste.
+  const refreshMatch = () => {
+    const { offered, idle } = matchChoices(destCols, mapNow());
+    const before = match.value();
+    match.setItems(matchItems(offered));
+    if (offered.includes(lost)) lost = '';
+    if (before && !keptMatch(before, offered)) lost = before;
+    matchNotes.replaceChildren(
+      ...(lost ? [el('p', { class: 'small msg msg-warn', role: 'status' }, t('recv.match.lost', { col: lost }))] : []),
+      ...(idle.length ? [el('p', { class: 'small muted' }, t('recv.match.idle', { cols: idleText(idle) }))] : []));
+  };
   refresh();
+  refreshMatch();
   const node = el('div', { class: 'form' },
     el('h3', {}, `${table} → ${dest}`),
     ...maps.map(m => el('div', { class: 'dest-row' }, el('span', {}, `${m.id} →`), m.field)),
     notes,
-    withHelp(el('label', {}, t('recv.match')), t('recv.match.help')), match);
+    withHelp(el('label', {}, t('recv.match')), t('recv.match.help')), match, matchNotes);
   const read = () => {
     const map = mapNow();
     const targets = Object.values(map);
     if (new Set(targets).size !== targets.length) throw new Error('mapTwice');
-    if (match.value() && !targets.includes(match.value())) throw new Error('matchUnmapped');
+    if (match.value() && !targets.includes(match.value())) throw failure('matchUnmapped', { col: match.value() });
     return { map, match: match.value() };
   };
   return { node, read, issues: () => fitIssues(columns, mapNow(), hereCols) };

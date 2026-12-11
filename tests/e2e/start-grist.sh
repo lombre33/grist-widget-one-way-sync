@@ -4,6 +4,8 @@
 # formulaire). Écrit l'adresse, la clé et l'équipe dans tests/e2e/.env.json.
 # Usage : tests/e2e/start-grist.sh   (Docker requis ; GRIST_IMAGE=mirror.gcr.io/gristlabs/grist:latest
 # si Docker Hub limite les téléchargements)
+# Les Grist récents (image « latest » de décembre 2026) bloquent par défaut les envois de webhook vers le réseau interne (« URL blocked
+# (internal network target) », réglage GRIST_EGRESS_ALLOWED_INTERNAL_IPS) : le Grist d'essai les autorise (EGRESS_ALLOWED_IPS, « * » d'emblée).
 # Variante des tests de charge (tests/e2e/charge.mjs, CHAOS=1) : un second Grist derrière un mandataire qui
 # fait échouer les envois à volonté ; il écoute sur INTERNAL_PORT et le mandataire sur PORT :
 #   PORT=8494 INTERNAL_PORT=8493 CONTAINER=grist-sync-chaos ENV_FILE=.env-chaos.json tests/e2e/start-grist.sh
@@ -28,6 +30,7 @@ docker run -d --name "$CONTAINER" -p "$INTERNAL_PORT:$INSIDE_PORT" -e PORT="$INS
   -e GRIST_IN_SERVICE=true -e GRIST_DEFAULT_EMAIL="$EMAIL" -e GRIST_TEST_LOGIN=1 -e GRIST_ORG_IN_PATH=true \
   -e APP_HOME_URL="http://localhost:$PORT" \
   -e ALLOWED_WEBHOOK_DOMAINS="${WEBHOOK_DOMAINS:-localhost:$PORT}" \
+  -e GRIST_EGRESS_ALLOWED_INTERNAL_IPS="${EGRESS_ALLOWED_IPS:-*}" \
   ${GRIST_IMAGE:-gristlabs/grist:latest} >/dev/null
 
 # Avec un mandataire (PORT différent du port interne), les envois de webhooks visent http://localhost:$PORT depuis

@@ -1,0 +1,55 @@
+// Colonne de rattachement d'une table existante (js/target/match.js) : elle doit recevoir une colonne envoyée, l'écran ne propose
+// que celles-là et dit les autres.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { IDLE_SHOWN, idleText, keptMatch, matchChoices } from '../../js/target/match.js';
+import { format } from '../../js/i18n.js';
+
+const HERE = ['Code', 'Libelle', 'Courriel', 'Telephone'];
+
+test('seules les colonnes d\'ici qui reçoivent une colonne envoyée peuvent rattacher', () => {
+  // La SOURCE envoie Code et Montant : Code va dans Code, Montant dans une nouvelle colonne (même nom, absente d'ici).
+  const got = matchChoices(HERE, { Code: 'Code', Montant: 'Montant' });
+  assert.deepEqual(got.offered, ['Code']);
+  assert.deepEqual(got.idle, ['Libelle', 'Courriel', 'Telephone'], 'dans l\'ordre de la table d\'ici');
+});
+
+test('une colonne clé qui s\'appelle autrement ne sert qu\'une fois rangée', () => {
+  // « Ref » côté SOURCE, « Code » ici : tant que Ref va dans une nouvelle colonne, Code ne reçoit rien et n'est pas proposée.
+  assert.deepEqual(matchChoices(HERE, { Ref: 'Ref', Montant: 'Montant' }).offered, []);
+  assert.deepEqual(matchChoices(HERE, { Ref: 'Code', Montant: 'Montant' }).offered, ['Code']);
+});
+
+test('une colonne nouvelle ne rattache rien, même si elle porte le nom d\'une colonne envoyée', () => {
+  // « Montant » va dans la nouvelle colonne « Montant » : elle n'existe pas encore ici, donc elle n'est pas dans les colonnes d'ici.
+  assert.ok(!matchChoices(HERE, { Montant: 'Montant' }).offered.includes('Montant'));
+});
+
+test('rien envoyé, rien reçu : aucune colonne à proposer, toutes sont dites', () => {
+  assert.deepEqual(matchChoices(HERE, {}), { offered: [], idle: HERE });
+  assert.deepEqual(matchChoices(HERE, undefined), { offered: [], idle: HERE });
+  assert.deepEqual(matchChoices([], { A: 'A' }), { offered: [], idle: [] });
+});
+
+test('le choix qui ne reçoit plus rien est retiré, les autres restent', () => {
+  assert.equal(keptMatch('Code', ['Code', 'Libelle']), 'Code');
+  assert.equal(keptMatch('Code', ['Libelle']), '', 'la colonne ne reçoit plus rien : « Ne pas rattacher »');
+  assert.equal(keptMatch('', ['Code']), '');
+});
+
+test('l\'avis dit les premières colonnes qui ne reçoivent rien, puis « … »', () => {
+  assert.equal(idleText(['A', 'B']), 'A, B');
+  const many = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+  assert.equal(idleText(many), 'A, B, C, D, E, F, …');
+  assert.equal(idleText(many.slice(0, IDLE_SHOWN)), 'A, B, C, D, E, F', 'pile le plafond : pas de « … »');
+});
+
+test('les textes disent la colonne et quoi faire', () => {
+  for (const lang of ['fr', 'en']) {
+    const err = format(lang, 'error.matchUnmapped', { col: 'Code' });
+    assert.match(err, /Code/, `${lang} : l'erreur nomme la colonne`);
+    assert.match(err, lang === 'fr' ? /Ne pas rattacher/ : /Do not attach/, `${lang} : l'erreur dit quoi faire`);
+    assert.match(format(lang, 'recv.match.idle', { cols: 'Libelle, Courriel' }), /Libelle, Courriel/);
+    assert.match(format(lang, 'recv.match.lost', { col: 'Code' }), /Code/);
+  }
+});
