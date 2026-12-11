@@ -18,6 +18,10 @@ jobs:
     # Version fixée : depuis le 6 novembre 2026, « ubuntu-latest » est Ubuntu 26.04, que Playwright 1.56.1
     # ne sait pas installer (« does not support chromium on ubuntu26.04-x64 »). À relever avec Playwright.
     runs-on: ubuntu-24.04
+    env:
+      # Grist de l'essai : la version qui tourne sur DINUM, pas « latest » (une image qui change chaque jour, dont
+      # la construction du 11 décembre 2026 refuse déjà les webhooks vers localhost). À relever avec DINUM.
+      GRIST_IMAGE: gristlabs/grist:1.7.23
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
