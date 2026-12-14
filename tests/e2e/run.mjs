@@ -1589,6 +1589,66 @@ try {
     assert.equal(await widget().locator('[data-structure="adopt"]').count(), 0, 'plus d\'aperçu');
     step('Table déjà remplie : « Appliquer » rattache, ajoute et remplace, laisse les autres lignes ; les modifications suivantes passent seules');
   }
+  // --- CIBLE : le rattachement par une colonne commune reconnaît ce qui se lit pareil (espace insécable, casse) ; une ligne arrivée avec une
+  // valeur vide puis corrigée (colonne de formule de la SOURCE) est dite en double sur la carte, et « Fusionner les doublons » la rattache.
+  async function matchSteps() {
+    const src = await fichesDoc('Rattachement SOURCE');
+    const dst = await newDocWithWidget('Rattachement CIBLE', [
+      ['AddTable', 'Annuaire', [{ id: 'Nom', type: 'Text' }, { id: 'Ville', type: 'Text' }, { id: 'Note', type: 'Text' }]],
+      ['BulkAddRecord', 'Annuaire', [null, null, null], { Nom: ['Anna\u00a0', 'bASILE', 'Dora'], Ville: ['Paris', 'Lille', 'Brest'], Note: ['à moi 1', 'à moi 2', 'à moi 3'] }],
+    ]);
+    await startExport(src, 'Fiches', 'Annuaire');
+    const code = await plainInvitation();
+    await pasteInvitation(dst.url, code);
+    await dialog().getByText('« Annuaire » : table Fiches.').waitFor();
+    await dialog().getByText('Options avancées').click();
+    await dialog().getByRole('checkbox', { name: AUTO_BOX }).check();
+    await pick('Fiches', 'Annuaire');
+    await dialogButton('Continuer').click();
+    await dialog().getByText(/choisissez la colonne de votre table qui la reçoit/).waitFor();
+    await pick('Rattacher les lignes déjà là par la colonne', 'Nom');
+    await dialogButton('Créer les tables').click();
+    const forms = await waitFor(async () => { const f = await publishedForms(dst.doc); return f.length === 1 && f; }, 'formulaire publié');
+    await openWidget(dst.url);
+    const reply = await testLink('Lien du formulaire', await formLink(dst.doc, forms[0]), 'Le lien fonctionne');
+    shownControl = await dialog().locator('.control-code strong').first().textContent();
+    await dialogButton('Fermer').click();
+    await approve(reply, { url: src.url });
+    // Anna (espace insécable à la fin) et Basile (casse) sont rattachées, Céline est ajoutée : quatre lignes, pas six.
+    await openWidgetTab(dst.url, 'Recevoir');
+    await waitFor(async () => (await records(dst.doc, 'Annuaire')).length === 4 && (await records(dst.doc, 'Annuaire')).filter(r => r.id_sync).length === 3, 'lignes reçues', 90000);
+    const first = await records(dst.doc, 'Annuaire');
+    assert.deepEqual(first.map(r => `${r.Nom.trim()}:${r.Ville}:${r.Note || ''}`).sort(), ['Anna:Lyon:à moi 1', 'Basile:Paris:à moi 2', 'Céline:Nantes:', 'Dora:Brest:à moi 3'],
+      'les valeurs d\'ici écrites autrement sont rattachées, leurs autres colonnes gardées');
+    assert.equal(await widget().locator('[data-matching]').count(), 0, 'rien à dire encore');
+    step('Rattachement : une valeur écrite autrement (espace insécable, casse) reprend la ligne d\'ici au lieu de la doubler');
+    // Une ligne arrive sans valeur (formule de la SOURCE qui ne trouve rien encore), puis avec la valeur d\'une ligne d\'ici.
+    await applyActions(src.doc, [['AddRecord', 'Fiches', null, { Ville: 'Metz' }]]);
+    await waitFor(async () => (await records(dst.doc, 'Annuaire')).length === 5, 'ligne sans valeur ajoutée', 90000);
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 4, { Nom: 'Dora' }]]);
+    const twin = widget().locator('[data-matching]');
+    await twin.waitFor({ timeout: 90000 });
+    const said = await twin.innerText();
+    assert.match(said, /Rattachement par\s«\sNom\s»\s:\sà vérifier dans\s«\sAnnuaire\s»/);
+    assert.match(said, /1\sligne d’ici sans lien avec la SOURCE se lit comme une ligne reçue\s\(«\sDora\s»/);
+    assert.equal((await records(dst.doc, 'Annuaire')).filter(r => r.Nom === 'Dora').length, 2, 'deux lignes qui se lisent pareil');
+    if (process.env.SHOTS) await widget().locator('article.card').first().screenshot({ path: join(process.env.SHOTS, 'rattachement-doublons.png') });
+    step('Rattachement : une ligne arrivée avec une valeur vide puis corrigée est dite en double sur la carte');
+    // « Fusionner les doublons » : une seule ligne, celle d\'ici (sa note), avec la clé et la ville reçues.
+    await twin.getByRole('button', { name: 'Fusionner les doublons', exact: true }).click();
+    await dialog().getByText('Fusionner les doublons de Annuaire ?').waitFor();
+    await dialogButton('Fusionner les doublons').click();
+    await waitFor(async () => (await records(dst.doc, 'Annuaire')).filter(r => r.Nom === 'Dora').length === 1, 'doublon fusionné', 60000);
+    const merged = (await records(dst.doc, 'Annuaire')).find(r => r.Nom === 'Dora');
+    assert.equal(merged.Note, 'à moi 3', 'la ligne d\'ici est gardée');
+    assert.equal(merged.Ville, 'Metz', 'avec la valeur reçue');
+    assert.ok(merged.id_sync, 'et la clé reçue');
+    await waitFor(async () => (await twin.count()) === 0, 'avis retiré', 30000);
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 4, { Ville: 'Brest' }]]);
+    await waitFor(async () => (await records(dst.doc, 'Annuaire')).find(r => r.Nom === 'Dora').Ville === 'Brest', 'modification suivante reçue sur la ligne fusionnée', 90000);
+    assert.equal((await records(dst.doc, 'Annuaire')).length, 4);
+    step('Rattachement : « Fusionner les doublons » garde la ligne d\'ici avec la clé reçue, l\'avis part, la modification suivante arrive sur elle');
+  }
   // --- SOURCE : une colonne ajoutée à une table de l'export ne part pas toute seule ; la carte le dit, avec « Envoyer ces colonnes » (l'export
   // est enregistré avec elles, la table renvoyée) ou « Ne pas les envoyer » (elles sont connues, plus rien n'est dit). Une colonne
   // renommée, d'un autre type, est dite par son nom ; la case « Envoyer aussi les futures colonnes que j'ajouterai » les envoie ensuite seule.
@@ -2901,7 +2961,7 @@ try {
   }
 
   // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
-  const only = Object.entries({ EXCHANGE: exchangeSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
+  const only = Object.entries({ EXCHANGE: exchangeSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
   if (only) {
     await only[1]();
     assert.deepEqual(errors, [], 'aucune erreur dans la console');
@@ -3957,6 +4017,7 @@ try {
   await summarySteps();
   await structureSteps();
   await adoptSteps();
+  await matchSteps();
   await newColumnsSteps();
   await layoutSteps();
   await linksSteps();

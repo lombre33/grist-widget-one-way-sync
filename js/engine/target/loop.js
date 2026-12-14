@@ -20,6 +20,7 @@ import { citedFiles, fillActions, resolveRows, short, waitingVersions } from '..
 import { decideLinks, fillLinks, linkActions, planLinks, resolveLinks, targetRows, textFill, unlinkActions } from '../logic/links.js';
 import { backfillActions, acknowledged, structureChanges } from '../logic/structure.js';
 import { adoptionPreview, adoptionStep } from '../logic/adopt.js';
+import { matchReport, mergeActions } from '../logic/match-report.js';
 import { formulaColumns } from './formulas.js';
 import { cardShape, driftResult, endedAt, exportShape, filesSummary, nextSuspect, offersOf, tableResult, wrote } from '../logic/report.js';
 import { apply, docChanges, docIdentity, fetchRows, isOwner, page, prefs, publicRecords, readSchema, t, withLock } from '../port.js';
@@ -63,13 +64,14 @@ const FIX_HOLD_S = 60;
 // Ce que l'onglet montre. `results` : dernier passage par journal ({ at, rows, gaps } ; { at,
 // error, text } en cas d'erreur) et par table reçue (clé `journal|table` : { at, text, table,
 // stats, recent, dest, copyCols, labelCol, labelCols, types, drift, droppedCols, driftCount,
-// driftGone, pending, gaps, files }, ou { at, error, text } ; voir tableResult dans
+// driftGone, pending, gaps, files, matching }, ou { at, error, text } ; voir tableResult dans
 // logic/report.js). `drift` : les premières lignes retouchées à la main (SHOWN), `droppedCols` :
 // les colonnes reçues effacées ici ([colonne du journal, d'ici]), `driftCount` : le nombre de
 // retouches en tout (cellules, lignes et colonnes effacées), `driftGone` : celui des lignes
 // effacées. Échange administré ici : `pending`, les changements d'un participant à valider ;
 // `gaps`, les lignes refusées restées différentes chez lui (voir planConsolidation). `files` :
-// pièces jointes attendues, trop grosses ({ waiting, big, public }). `offers` : tables proposées
+// pièces jointes attendues, trop grosses ({ waiting, big, public }). `matching` : valeurs répétées à la SOURCE et doublons de la colonne
+// de rattachement (null s'il n'y en a pas, voir match-report.js). `offers` : tables proposées
 // par journal ([{ table, columns, n }]). `readOnly` : le document refuse l'écriture (lecteur).
 // `lastVisit` : date de la visite précédente sur ce document (secondes), ou 0.
 // `failure` : le passage de recopie lui-même échoue (hors d'un journal : schéma illisible, Grist injoignable, droits) ; { n (échecs de
@@ -99,7 +101,7 @@ export const comparing = () => watch.compare; // pour le diagnostic
 let onChange = async () => {}; // l'onglet, redessiné quand un passage a changé quelque chose
 const inflow = new Map(); // journal -> { ids, at } : lignes reçues vues au passage précédent
 const settled = new Map(); // `journal|table` -> { signature, at, dest, deps } : journal déjà recopié sans effet (`deps` : tables visées par ses Références)
-const lastRead = new Map(); // `journal|table` -> { numbers, drift } : numéros de ligne et retouches, à la dernière lecture
+const lastRead = new Map(); // `journal|table` -> { numbers, drift, … matching } : numéros de ligne, retouches et doublons du rattachement, à la dernière lecture
 const pulled = new Map(); // journal -> empreintes des instantanés publics déjà lus
 const stopped = new Set(); // Échanges coupés par l'autre document dont l'envoi de retour est arrêté
 const decided = new Map(); // `journal|version` -> 'accepter' ou 'refuser', jusqu'au passage qui l'applique
@@ -426,7 +428,7 @@ async function copyTable(ctx, noted) {
   if (adopting === 'hold' && plan.stats.added + plan.stats.updated > 0) {
     const adoption = adoptionPreview(plan, { copyCols, destRows, match: entry.match || '' });
     return { entry, stats: { added: 0, updated: 0, removed: 0 }, copyCols, types, dropped, links, formulas, structure: { held: [], gone: [], retyped: [], ...structure, adoption },
-      numbers: rowNumbers(destRows), drift: [], pending: [], gaps: [], files: null, wrote: false };
+      numbers: rowNumbers(destRows), drift: [], pending: [], gaps: [], files: null, matching: matchingOf(ctx, { journalRows: rows, destRows, copyCols, match: entry.match }), wrote: false };
   }
   const fill = fillWrites(ctx, entry, { tableRows, rows, destRows, fileCols, present, links, lookups, created });
   const destChanged = await writeTable(ctx, entry, plan, fill);
@@ -434,7 +436,7 @@ async function copyTable(ctx, noted) {
   else settled.set(key, { signature, at: Date.now(), dest: entry.dest, deps: links.map(s => s.target) });
   const after = destChanged ? await fetchRows(entry.dest) : destRows;
   const files = filesSummary(tableRows, fileCols, present, ctx.mode === 'public', plan.waiting);
-  rememberRead(ctx, key, { rows, after, copyCols, plan, files });
+  rememberRead(ctx, key, { rows, after, copyCols, plan, files, match: entry.match });
   return { entry: { ...entry, waiting: files.waiting, ...(adopting === 'mark' ? { adopted: true } : {}) }, stats: plan.stats, copyCols, types, dropped, links, relinkable, formulas, structure, wrote: plan.actions.length > 0, ...lastRead.get(key) };
 }
 
@@ -454,12 +456,17 @@ function fillWrites(ctx, entry, { tableRows, rows, destRows, fileCols, present, 
 }
 
 // Ce que la destination montre après la recopie : numéros de ligne, retouches à la main, lignes en attente, écarts d'un refus, fichiers.
-function rememberRead(ctx, key, { rows, after, copyCols, plan, files }) {
+function rememberRead(ctx, key, { rows, after, copyCols, plan, files, match }) {
   lastRead.set(key, {
     numbers: rowNumbers(after), drift: manualEdits({ journalRows: rows, destRows: after, copyCols, exchange: ctx.exchange, except: plan.gone }),
     pending: plan.pending, gaps: ctx.review ? refusedGaps({ journalRows: rows, destRows: after, copyCols }) : [], files: files.card,
+    matching: matchingOf(ctx, { journalRows: rows, destRows: after, copyCols, match }),
   });
 }
+
+// Ce que la colonne de rattachement laisse en double (valeurs répétées à la SOURCE, lignes qui se lisent pareil : voir match-report.js).
+// Rien en Échange : la recopie y suit la date de chaque ligne.
+const matchingOf = (ctx, { journalRows, destRows, copyCols, match }) => (ctx.exchange ? null : matchReport({ journalRows, destRows, copyCols, matchCol: match || '' }));
 
 // Pour chaque table d'ici visée par une Référence : ses lignes (voir targetRows).
 async function linkLookups(specs) {
@@ -566,6 +573,15 @@ async function followExchange(note, rows = null) {
   await wireExchange(note);
 }
 
+// Les lignes d'une table du journal telles que la recopie les voit (dépliées, contrôlées, fichiers et liens résolus), relues à l'instant.
+async function readJournalTable(schema, journal, table, { copyCols, types, links }) {
+  const { note } = receivedJournals(schema).find(r => r.journal === journal);
+  const fileCols = copyCols.filter(([from]) => types[from] === 'Attachments').map(([from]) => from);
+  const { seal } = await sealing(schema, journal, note);
+  const rows = (await trusted(journal, note, await fetchRows(journal), seal)).rows;
+  return resolveLinks(resolveRows(rowsByTable(expandRows(rows)).get(table) || [], fileCols, fileCols.length ? await attachments() : new Map()), links, await linkLookups(links));
+}
+
 // « Corriger » : une table reçue reprend l'état exact de la SOURCE (la dernière version reçue de
 // chaque ligne), relu au moment du clic : les colonnes effacées ici sont recréées, les lignes
 // effacées reviennent, les cellules retouchées reprennent leur valeur. La carte suit aussitôt.
@@ -581,18 +597,34 @@ export async function restoreSource(journal, table) {
       await apply(addDestColumnsActions(await readSchema(), dest, columns, Object.fromEntries(droppedCols)));
       await updateJournalNote(journal, n => ({ ...n, tables: n.tables.map(tb => (tb.table === table ? { ...tb, dropped: undefined } : tb)) }));
     }
-    const fileCols = copyCols.filter(([from]) => types[from] === 'Attachments').map(([from]) => from);
     const schema = await readSchema();
-    const { note } = receivedJournals(schema).find(r => r.journal === journal);
-    const { seal } = await sealing(schema, journal, note);
-    const rows = (await trusted(journal, note, await fetchRows(journal), seal)).rows;
-    const journalRows = resolveLinks(resolveRows(rowsByTable(expandRows(rows)).get(table) || [], fileCols, fileCols.length ? await attachments() : new Map()), links, await linkLookups(links));
+    const journalRows = await readJournalTable(schema, journal, table, { copyCols, types, links });
     await apply(restoreActions(manualEdits({ journalRows, destRows: await fetchRows(dest), copyCols }), dest, copyCols));
     const after = await fetchRows(dest);
     const drift = manualEdits({ journalRows, destRows: after, copyCols });
     lastRead.set(key, { numbers: rowNumbers(after), drift });
     state.results.set(key, { ...state.results.get(key), copyCols, ...driftResult(drift, labelCol, []) });
   });
+}
+
+// « Fusionner les doublons » (voir match-report.js) : chaque ligne d'ici sans clé qui se lit comme une ligne reçue reprend la clé et les
+// valeurs de celle-ci, qui est supprimée. Relu au moment du clic ; rend le nombre de couples fusionnés. Un passage est lancé aussitôt.
+export async function mergeDuplicates(journal, table) {
+  const result = state.results.get(tableKey(journal, table));
+  if (!result || !result.copyCols) return 0;
+  const { copyCols, types = {}, links = [] } = result;
+  let merged = 0;
+  await withLock('gristsync-consolidation', async () => {
+    const schema = await readSchema();
+    const { note } = receivedJournals(schema).find(r => r.journal === journal);
+    const entry = followRenames(note.tables.find(tb => tb.table === table), schema);
+    const journalRows = await readJournalTable(schema, journal, table, { copyCols, types, links });
+    const { count, actions } = mergeActions({ journalRows, destRows: await fetchRows(entry.dest), copyCols, matchCol: entry.match || '', destTable: entry.dest });
+    if (count) await apply(actions);
+    merged = count;
+  });
+  while ((await consolidateAll({ reread: true })) === null) await sleep(DECIDE_RETRY_MS);
+  return merged;
 }
 
 // Recopie de chaque table rangée (`changed` : son entrée de la note a changé). Une table dont une

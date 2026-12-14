@@ -13,7 +13,7 @@ import { updateJournalNote } from '../engine/target/journals.js';
 import { dismissLost, markReceptions, readLost } from '../engine/target/lost.js';
 import { receivedJournals, receivedKey } from '../engine/logic/received.js';
 import { currencyOf, formatGap } from '../engine/logic/docformat.js';
-import { FAILURE_SHOWN, consolidateAll, decide, forgetJournal, isAccessError, relink, restoreSource, restyle, state, tableKey } from '../engine/target/loop.js';
+import { FAILURE_SHOWN, consolidateAll, decide, forgetJournal, isAccessError, mergeDuplicates, relink, restoreSource, restyle, state, tableKey } from '../engine/target/loop.js';
 import { alignDocFormat, readDocFormat } from '../engine/target/style.js';
 import { SHOWN } from '../engine/logic/report.js';
 import { TALLY_GRACE_S } from '../engine/logic/tally.js';
@@ -353,7 +353,7 @@ function syncCard(group) {
     cardNotes(group),
     note.tables.map(entry => filesNotes(group, entry)),
     uploadErrors(group.journal).map(e => message('warn', t('recv.files.refused', { name: e.name, error: e.error }))),
-    note.tables.map(entry => [reviewBlock(group, entry), gapBlock(group, entry), driftBlock(group, entry), linksBlock(group, entry)]),
+    note.tables.map(entry => [reviewBlock(group, entry), gapBlock(group, entry), driftBlock(group, entry), matchBlock(group, entry), linksBlock(group, entry)]),
     group.waiting ? null : history(group),
     el('div', { class: 'report-out' }),
     el('div', { class: 'card-actions' },
@@ -612,6 +612,31 @@ function driftBlock(group, entry) {
     body: total > FOLD_FROM ? fold(`drift:${group.journal}:${entry.table}`, t('recv.drift.show', { n: total }), detail) : detail,
     actions: [button(t('recv.drift.fix'), 'undo', e => run(e.currentTarget, container.querySelector('.out'), () => correct(group, entry, result)))],
   });
+}
+
+// Rattachement par la colonne commune (voir match-report.js) : valeurs qui se répètent à la SOURCE (une seule ligne d'ici peut reprendre
+// chacune, les autres sont ajoutées) et lignes d'ici sans clé qui se lisent comme une ligne reçue (arrivée avec une autre valeur, ou
+// doublon d'avant le rattachement). « Fusionner » ne part que d'un clic, après une fenêtre qui dit ce qui est perdu.
+function matchBlock(group, entry) {
+  const { matching } = state.results.get(tableKey(group.journal, entry.table)) || {};
+  if (!matching) return null;
+  const { col, repeated, duplicates } = matching;
+  const lines = [
+    repeated.count ? t('recv.matching.repeated', { n: repeated.count, examples: repeated.samples.map(s => t('recv.matching.repeatedSample', s)).join(' ; ') }) : null,
+    duplicates.count ? t('recv.matching.duplicates', { n: duplicates.count, examples: duplicates.samples.map(s => t('recv.matching.sample', s)).join(' ; ') }) : null,
+  ];
+  const merge = () => mergeDialog(group, entry, duplicates.count);
+  return notice({
+    tone: 'info', className: 'matching', 'data-matching': entry.table, title: t('recv.matching.title', { col, dest: entry.dest }), lines,
+    actions: duplicates.count ? [button(t('recv.matching.merge'), 'link', e => run(e.currentTarget, container.querySelector('.out'), merge))] : [],
+  });
+}
+
+async function mergeDialog(group, entry, n) {
+  if (!(await confirmDialog({ title: t('recv.matching.confirmTitle', { dest: entry.dest }), body: t('recv.matching.confirmBody', { n }), confirmLabel: t('recv.matching.merge') }))) return;
+  const merged = await mergeDuplicates(group.journal, entry.table);
+  flash = { node: message('ok', t('recv.matching.done', { n: merged })), until: Date.now() + NOTICE_MS };
+  await renderTarget();
 }
 
 // Références (et Listes de références) que la SOURCE garde (voir links.js) : celles qui sont refaites ici, et celles restées du texte

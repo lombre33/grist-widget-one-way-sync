@@ -319,7 +319,23 @@
 //         douze autres avant qu'un lot n'arrive n'est vue que si un lot qui la porte arrive tant qu'elle est dans la fenêtre (elle reste ensuite dans la
 //         note) ; deux modifications d'une même ligne dans la même seconde ne se distinguent pas ; une annulation (Ctrl+Z) perdue n'est pas vue ; la
 //         détection demande la page de la CIBLE ouverte. Port, tables, codes (`CODE_FORMAT` 2) inchangés ; `formulas-golden` mis à jour.
-export const ENGINE_VERSION = '5.4.0';
+// 5.5.0 (14 décembre 2026, rattachement par une colonne commune : plus de doublon pour ce qui se lit pareil, et ceux qui restent sont dits) :
+//         Antoine (« certaines fois ça me crée des doublons alors que les valeurs semblent être les mêmes ») : trois causes, toutes rejouées
+//         (`tests/unit/engine-match.test.mjs`, `match-report.test.mjs`). (1) **Comparaison trop stricte** : `indexDest` rangeait les lignes d'ici sans clé
+//         par la valeur BRUTE de la colonne de rattachement ; une espace insécable ou finale, une espace de largeur nulle, un accent décomposé (NFD),
+//         une apostrophe courbe, une autre casse, un nombre contre le même nombre en texte donnaient une ligne de plus. `logic/match-key.js`
+//         (`matchKey`, `candidatePool`) : la valeur identique à l'octet d'abord, puis celle qui se lit pareil (NFKC, invisibles retirés, espaces
+//         réduites, casse, apostrophes et tirets typographiques) ; une valeur vide ne rattache jamais. (2) **Plusieurs lignes de la SOURCE pour une
+//         même valeur** : une seule ligne d'ici peut être rattachée, les autres sont ajoutées (inchangé, voulu) mais maintenant DIT (`matching.repeated`).
+//         (3) **Valeur corrigée après la première arrivée** (colonne de formule de la SOURCE vide ou différente au premier envoi) : le rattachement
+//         ne se fait qu'à l'arrivée d'une clé NOUVELLE ici (`!here`), la ligne arrive donc ajoutée, puis la valeur corrigée la met à jour elle seule : la
+//         ligne d'ici d'origine reste, deux lignes se lisent pareil. Rien ne se rattache après coup, **par choix** (une ligne d'ici qui partage
+//         une valeur sans en être le pendant, ou qui porte des données d'ici, serait perdue). `matchReport` (`logic/match-report.js`) le relève au
+//         passage (résultat de la table : `matching: { col, repeated, duplicates }`, null sans rattachement ou en Échange) ; `mergeActions` /
+//         `mergeDuplicates(journal, table)` (loop.js, sur clic d'un propriétaire après confirmation, jamais seul) gardent la ligne d'ici avec la clé et
+//         les valeurs reçues et retirent la ligne reçue. Pour un hôte : `state.results.get(journal).tables[…].matching` peut valoir cet objet (syncPlus :
+//         `recv.matching.*`). Port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés.
+export const ENGINE_VERSION = '5.5.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

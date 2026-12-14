@@ -7,6 +7,7 @@ import {
 import { REFUSED, STATES, compareOrder, compareVersion, completeLists, destColumns, lastMark, latestByKey, pendingLists, sentColumns } from './journal.js';
 import { exchangeColumns } from './exports.js';
 import { noteSent, sentElements } from './descriptions.js';
+import { candidatePool } from './match-key.js';
 
 // Échange, chez le document qui l'administre : ce qu'il fait de chaque type de changement reçu d'un
 // participant (`regles` de l'export : accepter, refuser, ou garder à valider sur la carte), et d'un
@@ -144,7 +145,7 @@ function noteReplaced(plan, copyCols, version, destRow) {
 // Effet noté sur la dernière version d'une clé partie de la SOURCE alors que la destination ne
 // l'avait plus (ou pas encore) : ni l'historique ni les retouches ne la montrent.
 const LEFT = 'partie';
-const SETTLED_GONE = new Set(['suppression', LEFT]);
+export const SETTLED_GONE = new Set(['suppression', LEFT]);
 
 // Retouches faites à la main dans la destination, lues après la recopie : cellules d'une ligne
 // reçue qui diffèrent de la dernière version reçue, et lignes reçues effacées ici alors qu'elles
@@ -190,11 +191,12 @@ export function restoreActions(edits, destTable, copyCols) {
 // ---------------------------------------------------------------------------------------------
 // Recopie
 
-// Lignes de la destination par clé, et celles sans clé par valeur de la colonne de rattachement.
+// Lignes de la destination par clé, et celles sans clé que la valeur de la colonne de rattachement permet de reprendre (voir
+// candidatePool : valeur exacte d'abord, puis valeur tolérante aux espaces insécables, à la casse, aux accents décomposés…).
 function indexDest(destRows, matchCol) {
   const keyed = destRows.filter(r => !isBlank(r[KEY_COL]));
   const unkeyed = matchCol ? destRows.filter(r => isBlank(r[KEY_COL]) && !isBlank(r[matchCol])) : [];
-  return { byKey: groupBy(keyed, r => r[KEY_COL]), unkeyed: groupBy(unkeyed, r => r[matchCol]) };
+  return { byKey: groupBy(keyed, r => r[KEY_COL]), unkeyed: candidatePool(unkeyed, matchCol) };
 }
 
 // Clés parties de la SOURCE d'après les listes pas encore traitées : absentes de la liste la plus
@@ -270,7 +272,7 @@ function versionEffect(ctx, key, version, gone) {
   if (isTrue(version.row[DELETE_COL]) || gone.has(key)) return deletionEffect(ctx, version, here);
   if (ctx.archived.has(key)) return 'modif'; // ligne gardée en archive, revenue à la SOURCE
   // Sans clé ici : un ajout, ou le rattachement d'une ligne sans clé (colonne commune).
-  if (!here) return ctx.matchFrom && ctx.dest.unkeyed.get(version.row[ctx.matchFrom])?.length ? 'modif' : 'ajout';
+  if (!here) return ctx.matchFrom && ctx.dest.unkeyed.has(version.row[ctx.matchFrom]) ? 'modif' : 'ajout';
   return withoutEffect(ctx, version, here) ? '' : 'modif';
 }
 
@@ -288,9 +290,8 @@ function writeEffect(ctx, plan, key, version, state) {
   const here = ctx.dest.byKey.get(key);
   if (isTrue(version.row[DELETE_COL]) && !ctx.hub && (state === 'suppression' || state === LEFT)) plan.gone.add(key);
   if (!state || state === LEFT || plan.gone.has(key)) return state;
-  const candidates = !here && ctx.matchFrom ? ctx.dest.unkeyed.get(version.row[ctx.matchFrom]) : null;
-  if (candidates && candidates.length) {
-    const row = candidates.shift();
+  const row = !here && ctx.matchFrom ? ctx.dest.unkeyed.take(version.row[ctx.matchFrom]) : null;
+  if (row) {
     plan.attached.push([row, version]);
     noteReplaced(plan, ctx.copyCols, version, row);
     return 'modif';

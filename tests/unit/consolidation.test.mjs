@@ -80,6 +80,34 @@ test('consolidation : une ligne déjà là est rattachée par la colonne commune
   ]);
 });
 
+test('consolidation : le rattachement reconnaît ce qui se lit pareil (espace insécable, casse, accent décomposé, nombre en texte)', () => {
+  // Antoine, 14 décembre : « les valeurs semblent être les mêmes », et la ligne était ajoutée en double.
+  const sent = ['ALPhANOV', 'BMC', 'Café', '12', 'Zèbre'];
+  const journalRows = sent.map((nom, i) => j(i + 1, `k${i + 1}`, 10 + i, { Nom: nom }));
+  const destRows = ['ALPhANOV\u00a0', 'bmc', 'Cafe\u0301', 12, 'Autre'].map((nom, i) => ({ id: 100 + i, id_sync: '', Nom: nom }));
+  const { actions, stats, attached } = plan(journalRows, destRows, 'Nom');
+  assert.deepEqual(stats, { added: 1, updated: 4, removed: 0 }, 'seule Zèbre est nouvelle');
+  assert.deepEqual(attached.map(([row, version]) => [row.id, version.row.id_sync]), [[100, 'k1'], [101, 'k2'], [102, 'k3'], [103, 'k4']]);
+  assert.deepEqual(actions[0], ['BulkAddOrUpdateRecord', 'Dest', { id_sync: ['k5'] }, { Nom: ['Zèbre'] }, { on_many: 'all' }]);
+  assert.deepEqual(actions[1], ['BulkUpdateRecord', 'Dest', [100, 101, 102, 103], { id_sync: ['k1', 'k2', 'k3', 'k4'], Nom: ['ALPhANOV', 'BMC', 'Café', '12'] }],
+    'les lignes rattachées prennent la valeur de la SOURCE, écrite comme elle est');
+});
+
+test('consolidation : la valeur exacte passe avant la valeur tolérante ; une valeur vide ne rattache rien', () => {
+  const journalRows = [j(1, 'a', 10, { Nom: 'BMC' }), j(2, 'b', 11, { Nom: '\u200b' }), j(3, 'c', 12, { Nom: null })];
+  const destRows = [{ id: 7, id_sync: '', Nom: 'bmc' }, { id: 8, id_sync: '', Nom: 'BMC' }, { id: 9, id_sync: '', Nom: '\u200b' }];
+  const { attached, stats } = plan(journalRows, destRows, 'Nom');
+  assert.deepEqual(attached.map(([row, version]) => [row.id, version.row.id_sync]), [[8, 'a']], 'la ligne qui a exactement « BMC », pas la première de la table');
+  assert.deepEqual(stats, { added: 2, updated: 1, removed: 0 }, 'les valeurs vides sont ajoutées, jamais rattachées');
+});
+
+test('consolidation : plusieurs lignes de la SOURCE de même valeur : une seule reprend la ligne d\'ici, les autres sont ajoutées', () => {
+  const journalRows = [j(1, 'a', 10, { Nom: 'BMC' }), j(2, 'b', 11, { Nom: 'BMC' })];
+  const { stats, attached } = plan(journalRows, [{ id: 7, id_sync: '', Nom: 'BMC' }], 'Nom');
+  assert.deepEqual(stats, { added: 1, updated: 1, removed: 0 });
+  assert.deepEqual(attached.map(([row, version]) => [row.id, version.row.id_sync]), [[7, 'a']]);
+});
+
 test('consolidation : une version identique à la destination est sans effet (renvoi)', () => {
   const journalRows = [j(1, 'a', 10, { Nom: 'Lyon' }), j(2, 'b', 10, { Nom: '', Tags: ['x'] })];
   const destRows = [{ id: 7, id_sync: 'a', Nom: 'Lyon' }, { id: 8, id_sync: 'b', Nom: null, Tags: ['L', 'x'] }];
