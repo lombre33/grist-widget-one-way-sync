@@ -75,6 +75,16 @@ const FIX_HOLD_S = 60;
 // `lastVisit` : date de la visite précédente sur ce document (secondes), ou 0.
 // `failure` : le passage de recopie lui-même échoue (hors d'un journal : schéma illisible, Grist injoignable, droits) ; { n (échecs de
 // suite), text, at }. Rien d'autre ne le dit à l'écran : un passage qui échoue laisse chaque carte sur son dernier état (« À jour »).
+export const state = { results: new Map(), offers: new Map(), readOnly: false, viewer: false, lastVisit: null, failure: null };
+// Nombre d'échecs de suite à partir duquel l'onglet le dit (un seul : le document qui se recharge, un réseau qui tousse une seconde).
+export const FAILURE_SHOWN = 2;
+const failureShown = () => Boolean(state.failure && state.failure.n >= FAILURE_SHOWN);
+// Après un échec, le passage suivant ne attend pas un changement que Grist signalerait (il a déjà été vu et consommé) ni les 5 minutes
+// du repos : il revient à intervalles croissants (10 s, 20 s, 40 s… au plus 2 minutes).
+const RETRY_MIN_MS = 10000;
+const RETRY_MAX_MS = 120000;
+let retryAt = 0;
+export const retryDelay = n => Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, n - 1));
 // Échange : le lot reconnaît les lignes d'une recopie à leurs clés et à son heure (voir origin, formulas.js). La formule d'une
 // version antérieure du widget n'a que l'heure de la dernière recopie : une seconde recopie dans sa fenêtre (WINDOW_S) ferait
 // repartir les lignes de la première avec l'heure de la recopie, qui l'emporterait sur des modifications plus récentes. Elle
@@ -95,16 +105,6 @@ async function spacingNeeded(schema) {
   return !knowsOrigins(await readSchema());
 }
 
-export const state = { results: new Map(), offers: new Map(), readOnly: false, viewer: false, lastVisit: null, failure: null };
-// Nombre d'échecs de suite à partir duquel l'onglet le dit (un seul : le document qui se recharge, un réseau qui tousse une seconde).
-export const FAILURE_SHOWN = 2;
-const failureShown = () => Boolean(state.failure && state.failure.n >= FAILURE_SHOWN);
-// Après un échec, le passage suivant ne attend pas un changement que Grist signalerait (il a déjà été vu et consommé) ni les 5 minutes
-// du repos : il revient à intervalles croissants (10 s, 20 s, 40 s… au plus 2 minutes).
-const RETRY_MIN_MS = 10000;
-const RETRY_MAX_MS = 120000;
-let retryAt = 0;
-export const retryDelay = n => Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, n - 1));
 export const tableKey = (journal, table) => `${journal}|${table}`;
 // Refus de Grist faute de droits (lecteur) : le widget passe en lecture seule.
 export const isAccessError = e => /access|denied|blocked|permission/i.test(e.message);
@@ -121,6 +121,7 @@ let onChange = async () => {}; // l'onglet, redessiné quand un passage a chang�
 const inflow = new Map(); // journal -> { ids, at } : lignes reçues vues au passage précédent
 const settled = new Map(); // `journal|table` -> { signature, at, dest, deps } : journal déjà recopié sans effet (`deps` : tables visées par ses Références)
 const lastRead = new Map(); // `journal|table` -> { numbers, drift, … matching } : numéros de ligne, retouches et doublons du rattachement, à la dernière lecture
+const blocked = new Map(); // `journal|table` -> lignes gardées par le dernier verrou qui a échoué (voir unchangedGuard)
 const pulled = new Map(); // journal -> empreintes des instantanés publics déjà lus
 const stopped = new Set(); // Échanges coupés par l'autre document dont l'envoi de retour est arrêté
 const decided = new Map(); // `journal|version` -> 'accepter' ou 'refuser', jusqu'au passage qui l'applique
@@ -191,7 +192,7 @@ async function readLastVisit() {
 // Oublie ce qui est gardé d'un journal (réception arrêtée).
 export function forgetJournal(journal) {
   for (const key of [...state.results.keys()]) if (key === journal || key.startsWith(`${journal}|`)) state.results.delete(key);
-  for (const map of [settled, lastRead]) for (const key of [...map.keys()]) if (key.startsWith(`${journal}|`)) map.delete(key);
+  for (const map of [settled, lastRead, blocked]) for (const key of [...map.keys()]) if (key.startsWith(`${journal}|`)) map.delete(key);
   state.offers.delete(journal);
 }
 
@@ -452,12 +453,17 @@ async function copyTable(ctx, noted) {
       numbers: rowNumbers(destRows), drift: [], pending: [], gaps: [], files: null, matching: matchingOf(ctx, { journalRows: rows, destRows, copyCols, match: entry.match }), wrote: false };
   }
   const fill = fillWrites(ctx, entry, { tableRows, rows, destRows, fileCols, present, links, lookups, created });
+  // Un verrou qui échoue deux fois sur les mêmes heures ne vient pas d'une saisie (qui les changerait) : Grist ne retrouve pas ce
+  // qu'on a lu, et mieux vaut écrire sans verrou que bloquer la recopie sans le dire.
+  const held = JSON.stringify(ctx.exchange ? unchangedGuard(entry.dest, destRows, plan.touched) : []);
   let destChanged;
   try {
-    destChanged = await writeTable(ctx, entry, plan, fill, destRows);
+    destChanged = await writeTable(ctx, entry, plan, fill, blocked.get(key) === held ? [] : destRows);
+    blocked.delete(key);
   } catch (e) {
     if (!changedMeanwhile(e)) throw e;
     // Quelqu'un a écrit ici entre la lecture et l'écriture : rien n'est écrit, le passage suivant relit (voir unchangedGuard).
+    blocked.set(key, held);
     settled.delete(key);
     lastArrival = Date.now();
     return { entry, stats: { added: 0, updated: 0, removed: 0 }, copyCols, types, dropped, links, relinkable, formulas, structure, wrote: false,
@@ -540,8 +546,12 @@ async function writeTable(ctx, entry, { actions, stats, fix, touched }, fill, de
   await apply([...guard(touched), ...swap, ...writes, ...keepTimes(entry.dest, writes)]);
   if (swap.length) swapWrittenAt = Date.now();
   if (fix.actions.length) {
-    await apply([...guard(fix.touched), ...fix.actions, ...keepTimes(entry.dest, fix.actions)]);
-    await askResend(ctx.lots.get(entry.dest), entry.dest, fix.keys);
+    try {
+      await apply([...guard(fix.touched), ...fix.actions, ...keepTimes(entry.dest, fix.actions)]);
+      await askResend(ctx.lots.get(entry.dest), entry.dest, fix.keys);
+    } catch (e) {
+      if (!changedMeanwhile(e)) throw e; // saisie faite ici entre-temps : plus récente, c'est elle qui part
+    }
   }
   return written || fix.actions.length > 0 || fill.length > 0;
 }
