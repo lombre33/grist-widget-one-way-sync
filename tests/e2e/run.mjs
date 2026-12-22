@@ -804,8 +804,10 @@ try {
     await openWidget(a.url);
     await revoke(widget().locator(`.person[data-memo*="${c.doc.slice(0, 10)}"]`));
     await waitFor(async () => (await api('GET', `/docs/${a.doc}/webhooks`)).webhooks.length === 1, 'un participant de moins');
-    assert.deepEqual((await publishedForms(a.doc)).map(f => f.id), [back.id], 'son journal de retour et sa clé sont effacés, pas ceux de B');
-    assert.equal((await swapRow()).Synchro_Colonnes, '', 'retour à l\'Échange à deux');
+    // Le widget retire le webhook, puis le journal de retour, puis écrit sa note, puis démarque l'Échange (removeRecipient) :
+    // chaque effet s'attend, le webhook parti ne dit pas que les suivants sont faits.
+    await waitFor(async () => (await publishedForms(a.doc)).map(f => f.id).join() === String(back.id), 'son journal de retour et sa clé sont effacés, pas ceux de B');
+    await waitFor(async () => (await swapRow()).Synchro_Colonnes === '', 'retour à l\'Échange à deux');
     await openWidget(c.url);
     await widget().getByText('Coupé par la SOURCE').waitFor({ timeout: 30000 });
     await waitFor(async () => !(await api('GET', `/docs/${c.doc}/webhooks`)).webhooks.length, 'C : envoi de retour arrêté');

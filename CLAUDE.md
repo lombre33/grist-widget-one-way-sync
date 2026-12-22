@@ -440,6 +440,10 @@ V0.33.1 (fin de l'audit externe, constats M5 à M8 ; même consigne d'Antoine : 
   décision close.** L'audit externe est traité en entier (lots 1 à 7, V0.31.7 à V0.33.1).
 - **Outil d'essai remis d'accord** : le mode `BEFORE=1` de `tests/e2e/silencieux.mjs` (le widget servi avec l'ancien texte des deux boucles, pour voir une panne avant et après) ne retrouvait plus la boucle de recopie depuis la 0.32.0 et
   servait donc le texte d'aujourd'hui sans le dire. Texte d'avant refait, et chaque remplacement doit maintenant changer quelque chose, sinon l'outil s'arrête (`old`). **Règle** : un essai qui réécrit le code servi vérifie que sa réécriture s'applique.
+- **Essai corrigé après la poussée (22 décembre, sans changement du widget ni de version)** : l'un des deux parcours de la CI de la 0.33.1 s'est arrêté dans `exchangeSteps` (« retour à l'Échange à deux », `'plusieurs' !== ''`). L'essai
+  attendait le webhook du participant retiré, puis lisait aussitôt le formulaire de retour et la marque `HUB`, que `removeRecipient` n'écrit qu'après (webhook, clés, journal, note, marque : cinq écritures à la suite). Rejoué dans un vrai Grist, la
+  liste des webhooks retardée de 2,5 s : la marque vaut encore `plusieurs` juste après le webhook, le widget la retire seul 5 s plus tard. L'essai attend maintenant chaque effet. **Règle** : après une action du widget, un essai attend chaque
+  effet qu'il lit ; l'attente du premier ne vaut pas pour les suivants. **Limite connue, laissée** : une page fermée entre le webhook et la marque laisse l'Échange marqué « à plusieurs » (l'écho n'est plus tu, et A garde cochées les lignes Supprime au lieu de les effacer ; lu dans le code, pas essayé).
 - Testé : unit 741, `npm run check` sans erreur ; vrai Grist 1.7.23 : `ONLY_PROTECT=1` (échoue sur le démarrage d'avant, passe sur le nouveau) ; **parcours e2e complet vert d'un seul tenant, 118 étapes** (depuis ce worktree, sur le code final,
   avec la 0.33.0, étape Protection comprise, 40 minutes). Un premier parcours, avant le correctif du démarrage, avait passé 101 étapes puis s'était arrêté sur ce défaut.
 
