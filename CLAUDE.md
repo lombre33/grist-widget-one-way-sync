@@ -408,7 +408,36 @@ Lu dans le code compilé des images Docker 1.7.22 et 1.7.23 (`docker cp <contene
 - **Essais, dans un vrai Grist 1.7.23** : parcours e2e complet vert (99 étapes, étape Protection comprise, environ 28 minutes sur 4 cœurs) ; `betises.mjs` `editeurSource,editeurCible,lecteurSource,lecteurCible` (le webhook arrive avec des éditeurs et lecteurs connectés, aucune erreur en console) ; `probe-surfaces.mjs` (223 routes refusées sur 415, comme avant) ; sondes jetables comparées 1.7.22 contre 1.7.23 (`apply` par un éditeur avec et sans droit de structure, éditeur sans lecture d'une colonne) : identiques aux trois tables ci-dessus près ; un éditeur sans droit de structure qui ouvre le widget de la CIBLE reçoit modification, ajout et suppression en 3 à 9 s, sur les deux versions. Non vérifié : DINUM lui-même (pare-feu et réglages de l'instance).
 - La branche V1 de la copie de structure (`claude/project-thread-wwc7x7`) utilise les mêmes actions : même verdict.
 
-## État : V0.31.6 (22 décembre 2026, Échange à plusieurs : plus de saisie perdue, plusieurs partages sur la même table)
+## État : V0.31.7 (22 décembre 2026, audit externe, lot 1 : horloge du poste, écran de secours, verrous par document)
+
+V0.31.7 (Antoine, 22 décembre : « lancer un fil sur Fable 5.2 d'audit macro du widget […] dans la peau d'un expert externe » : code, fonctionnalités dont « tient-il la charge d'une dizaine d'utilisateurs », UI/UX ;
+rapport : Claude Doc « Audit externe du widget Sync+ : code, fonctionnalités, UI/UX », sondes et captures dans `/mnt/project-files/notes/audit-externe-2026-12-22/` ; puis : « tu peux tout traiter sauf le M1 ce n'est pas
+vraiment si grave » : **le code de contrôle de 6 caractères (M1) reste tel quel, décision close**). Les constats portent un numéro (M code, F fonctions, C charge, U interface). Ce lot : F1, F3, F4, M9.
+**Moteur 5.7.0** (mineure : port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés, `formulas-golden` vert ; dit dans `GFS-ETAT.md`).
+- **F1, un poste dont l'horloge retarde détruisait les envois reçus** (rejoué dans un vrai Grist 1.7.23 : page CIBLE sur un poste en retard de 20 minutes, la modification suivante était écartée comme « datée du futur »,
+  sa ligne **effacée du journal**, la carte disait « Arrivées suspectes » en accusant la SOURCE, et un poste à l'heure ne la retrouvait plus). `planUnpack` (`logic/journal.js`) comparait `MajLe` à l'heure du navigateur + 600 s
+  (`FUTURE_S`). **Maintenant** : une ligne dont la signature est vérifiée (`checkSigned` rend `sure`, `logic/trust.js`) est jugée à **son heure d'arrivée**, celle que Grist écrit lui-même dans le journal (`Sync_Recu`, formule
+  `NOW()` du serveur), plus 600 s ; une ligne non vérifiée (réception sans clé, d'avant les clés) que seule l'horloge du poste refuse n'est **ni dépliée ni effacée** : elle attend dans le journal (`HELD_MAX` = 1000 lignes,
+  un jour d'écart au plus, `CLOCK_MAX_S` ; `Sync_Recu` peut être écrit par qui détient la clé du formulaire, d'où cette borne et le refus de s'y fier sans signature), un poste à l'heure la traite. Une version datée après sa
+  propre arrivée reste rejetée. La carte dit « L'horloge de ce poste retarde d'environ 20 min… » (`clockNote` de `js/target/tab.js`, textes `recv.clock.late` et `recv.clock.held`, à partir de 120 s de retard, gardé une heure
+  en mémoire de la page, `clockNotice`), l'état passe à « incomplet » quand des envois attendent, et `recv.suspect.rejected` cite « date dans le futur ».
+- **F3, écran vide quand un fichier du widget ne se charge pas** (navigateur d'avant les modules JSON : Firefox 138, Chrome 123, Safari 17.2 ; fichier bloqué) : `index.html` porte un texte de secours en français et en anglais
+  (`#boot`, montré par CSS au bout de 4 s, sans script), que `start()` retire en premier. Essai `tests/unit/boot.test.mjs`.
+- **F4** : `querySql` (`rest-port.js`) ne redemande pas `/sql` pendant dix minutes après un 403 (`SQL_REFUSED_MS` ; mesuré à l'audit : 105 refus en 2 minutes pour 10 éditeurs).
+- **M9, verrous par document** : `withLock` (`engine/port.js`) passe au port `nom:<12 premiers caractères de l'identifiant du document>` ; deux documents ouverts dans le même navigateur ne se font plus la queue.
+  **Un onglet resté sur la version d'avant et un onglet neuf ne partagent plus leurs verrous** tant que le premier n'est pas rechargé (dit dans `GFS-ETAT.md`).
+- **Faits vérifiés à l'audit, à ne pas redécouvrir** : Grist refuse `/compare` et `/sql` (403) à qui ne peut pas tout lire du document, et **les règles du widget suffisent** (journal réservé aux éditeurs, `id_sync` cachée aux
+  lecteurs) : tout éditeur non propriétaire retombe sur la relecture du journal entier (60 s au repos, 10 s tant que des lignes arrivent ; mesuré à 5 000 lignes × 20 colonnes : 24 Mo en 190 s au repos pour un éditeur, 0,02 Mo
+  pour un propriétaire ; une cellule changée : 21 Mo pour une page de propriétaire). 11 navigateurs sur une même CIBLE (1 propriétaire, 10 éditeurs) : ni perte ni doublon, mais 4 lignes brutes sur 84 dépliées deux fois
+  (transitoire) et 1,7 fois plus d'actions dans l'historique. `BulkRemoveRecord` d'une ligne disparue : 200 muet ; `BulkUpdateRecord` d'une ligne disparue : 500, tout le lot rejeté. Un éditeur lit
+  `GET /tables/<journal>/records?sort=-id&limit=1` et `?filter={"Synchro_Type":[…]}&limit=1` (14 octets quand rien n'attend) : base de la détection légère du lot 2.
+- **Suite, dans le même fil** (lots 2 à 7) : charge à plusieurs (C1 à C4, M3, M4), notes écrites par deux postes (M2), fraîcheur visible hors du widget et carte qui dit d'abord « à jour » (U3, F5), textes et écrans (U1 à U11),
+  cas limites (renommage de colonne, rattachement par plusieurs colonnes, conservation du journal), entretien (M5 à M8).
+- Testé : unit 634 (`engine-clock` : réception signée sur un poste en retard de 20 minutes, réception sans clé dont la ligne attend puis est recopiée par un poste à l'heure ; `journal` ; `engine-locks` ; `boot` ; `rest-port` ;
+  contre-épreuve : `engine-clock` échoue sur le code d'avant) ; vrai Grist : `ONLY=horlogeEnRetard` de `tests/e2e/silencieux.mjs` (arrivée en 6 s, avis de l'horloge, aucune arrivée suspecte), écran de secours vu avec
+  `i18n/fr.json` bloqué.
+
+## État précédent : V0.31.6 (22 décembre 2026, Échange à plusieurs : plus de saisie perdue, plusieurs partages sur la même table)
 
 V0.31.6 (Antoine, 22 décembre : annuaire référentiel mis en production, synchronisé dans les deux sens ; « on est comment sur la sync
 dans le deux sens en terme de fiabilité ? […] gestion multi utilisateur », puis « je te laisse corriger les erreurs sans régression […]

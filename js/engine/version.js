@@ -346,7 +346,21 @@
 //         (3) **Une saisie faite entre la lecture et l'écriture de la recopie était écrasée** : `unchangedGuard` fait échouer toute l'écriture
 //         si une ligne touchée n'a plus l'heure lue ; le passage suivant relit. Port, tables, codes (`CODE_FORMAT` 2) inchangés. Tous les
 //         documents d'un Échange doivent recharger la nouvelle version.
-export const ENGINE_VERSION = '5.6.0';
+// 5.7.0 (22 décembre 2026, audit externe, lot 1 : horloge du poste, verrous par document, refus de `/sql` retenu) :
+//         (1) **Un poste dont l'horloge retarde détruisait les envois reçus** (rejoué dans un vrai Grist : poste en retard de 20 minutes, la
+//         modification suivante était écartée comme « datée du futur », sa ligne effacée du journal, et un poste à l'heure ne la retrouvait
+//         plus). `planUnpack(…, { sure })` juge maintenant une ligne **dont la signature est vérifiée** (`checkSigned` rend `sure`, les numéros
+//         de ces lignes) à son heure d'arrivée, celle que Grist écrit lui-même dans le journal (`Sync_Recu`), plus les 600 s de `FUTURE_S` ;
+//         une ligne non vérifiée (réception sans clé) que seule l'horloge du poste refuse n'est **ni dépliée ni effacée** : elle attend
+//         (`HELD_MAX` = 1000 au plus, un jour d'écart au plus, `CLOCK_MAX_S`), un poste à l'heure la traite. Une version datée après sa propre
+//         arrivée reste rejetée. Le résultat porte `clock: { late, held }` (`clockNotice` : dit à partir de 120 s de retard, gardé une heure),
+//         que `state.results.get(journal).clock` rend à l'hôte (syncPlus : `recv.clock.late`, `recv.clock.held`), et `left` (lignes brutes pas
+//         encore lues). (2) **Verrous par document** : `withLock(nom, fn)` du moteur passe au port `nom:<12 premiers caractères de
+//         l'identifiant du document>` ; deux documents ouverts dans le même navigateur ne se font plus la queue. Le contrat du port ne change
+//         pas (il reçoit un nom, il le verrouille) ; un onglet resté sur le moteur d'avant et un onglet neuf ne partagent plus leurs verrous
+//         tant que le premier n'est pas rechargé. (3) `querySql` ne redemande pas `/sql` pendant dix minutes après un 403 (`SQL_REFUSED_MS`).
+//         Port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés (`formulas-golden` vert).
+export const ENGINE_VERSION = '5.7.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

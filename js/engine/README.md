@@ -52,7 +52,7 @@ startEngine({ port, prefix: '', version: '0.13.2' });   // une fois, avant tout 
 | Pièces jointes | `downloadAttachment`, `uploadAttachment` |
 | Webhooks (propriétaires) et envois directs | `listWebhooks`, `createWebhook`, `webhookConditions`, `setWebhookEnabled`, `renameWebhook`, `deleteWebhook`, `deleteWebhookWithNotice`, `clearWebhookQueue`, `postToHook`, `postRows` |
 | Document public, lu sans identifiant ; document d'une clé de formulaire | `publicRecords`, `publicAccess(base)` : le droit du lien public du document (`'viewers'`, `'editors'`, `''` s'il est fermé, `null` si Grist ne répond pas), `shareInfo(adresse)` : nom, identifiant, dossier et équipe du document que désigne la clé (requête anonyme à `…/api/s/<clé>`), `null` si la clé n'existe pas, une erreur `shareUnreadable` si Grist ne répond pas |
-| Environnement | `withLock(nom, fn)`, `text(clé, valeurs)` |
+| Environnement | `withLock(nom, fn)` : le moteur y passe un nom qui porte déjà le document (`gristsync-consolidation:<12 premiers caractères de l'identifiant>`), le port verrouille ce nom tel quel ; `text(clé, valeurs)` |
 | `page` | `visible()`, `busy()`, `onShow(fn)`, `onLeave(fn)` |
 | `prefs` | `read(nom)`, `write(nom, valeur)` : deux petites valeurs par navigateur (dernière visite d'un document, identifiant du navigateur), jamais une donnée de table |
 
@@ -164,7 +164,12 @@ et des erreurs ; le moteur refuse :
   `codeNotCompared` avant toute écriture si `compared` n'est pas vrai (`mustCompare(invitation)` dit si la CIBLE doit le
   demander) ; la case à cocher est à l'écran, la règle est ici ;
 - une signature fausse (`checkSigned`), une clé publique remplacée en route (le code de contrôle change : `controlCode` y met
-  ce que chaque côté a lu). Essais : `tests/unit/engine-links.test.mjs`.
+  ce que chaque côté a lu). Essais : `tests/unit/engine-links.test.mjs` ;
+- une version datée du futur (`FUTURE_S`, 600 s). L'heure de référence d'une ligne dont la signature est vérifiée
+  (`checkSigned().sure`) est son **heure d'arrivée écrite par Grist** dans le journal (`Sync_Recu`), pas l'horloge du poste : un poste
+  qui retarde ne rejette plus rien. Une ligne non vérifiée que seule l'horloge du poste refuse n'est pas effacée : elle attend
+  (`HELD_MAX`, `CLOCK_MAX_S`). `state.results.get(journal).clock` (`{ late, held, at }`, en secondes et en lignes, absent quand le poste
+  est à l'heure) est à montrer par l'hôte. Essais : `tests/unit/engine-clock.test.mjs`, `journal.test.mjs`.
 
 Aussi sans écran : le contrôle des webhooks « tenus à jour » (`source/hook-check.js` : `checkHooks(webhooks)`, une
 vérification par heure et par destinataire, rend vrai si une fiche a changé ; `hookCheck(id)`, `personLabel(webhook)`) et le
