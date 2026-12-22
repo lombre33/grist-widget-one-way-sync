@@ -441,6 +441,7 @@ ajouts ; **rien n'est écrit dans un document sans un geste** ; port, tables d'a
 - Testé : unit 689 (`status-table` ; `engine-looks` : deux essais « onglet en arrière-plan », contre-épreuve faite : le premier échoue avec `page.visible() && await due()`) ; vrai Grist 1.7.23, `ONLY_STATUS=1` (`statusSteps`, dans le parcours
   complet après `orderSteps`) : la carte dit d'abord « Vos tables sont à jour », « Annuler » ne crée rien, table créée avec sa page et ses libellés, page du widget fermée la ligne passe à « En attente de recopie » sans rien recopier, page rouverte
   « À jour » avec la date de la recopie et la date d'arrivée inchangée, page dite cachée (`document.visibilityState` redéfini dans le cadre) qui recopie en 70 s, table retirée avec sa page, réception qui continue.
+  **Parcours e2e complet vert d'un seul tenant, 111 étapes** (depuis un worktree propre sur le commit de cette version, avec la 0.31.9, étape Protection comprise).
 
 ## État précédent : V0.31.9 (22 décembre 2026, audit externe, lot 3 : une note écrite par deux postes ne perd plus un choix)
 
@@ -464,10 +465,10 @@ inchangés, `formulas-golden` vert ; **une clé de plus dans les deux notes, `ec
   qu'il ne pouvait déjà écrire, dit dans `SECURITY.md`).
 - Testé : unit 679 (`note-guard` : 3 essais ; `engine-note-keeper` : 10 essais sur deux postes joués à la main, dont l'écriture qui arrive après la première relecture, le poste qui efface à chaque fois (trois reprises, pas plus), la note de la SOURCE, le
   changement de document, deux choix de suite) ; vrai Grist 1.7.23 : `PORT=<port> ONLY=noteEcrasee node tests/e2e/silencieux.mjs` (une option cochée dans la page, effacée 100 ms plus tard par l'écriture d'un autre poste partie d'une lecture plus ancienne :
-  revenue en moins de 4 s, l'écriture de l'autre poste gardée, la modification suivante de la SOURCE arrive en 3 s, aucune erreur en console).
+  revenue en moins de 4 s, l'écriture de l'autre poste gardée, la modification suivante de la SOURCE arrive en 3 s, aucune erreur en console). Parcours e2e complet : vert avec la 0.32.0 (111 étapes, voir plus haut).
 - **Pièges de l'essai** : sur le Grist en mémoire, `setNoteChecks([])` coupe les relectures et `await noteChecks()` les attend (leurs minuteries ne retiennent pas le programme : sans l'attente, l'essai finit avant elles) ; le fake compte les écritures de
   note (`engine-fake.mjs`).
-- **Reste du même fil** : lot 4 (U3, F5, fraîcheur visible : codé sur la branche locale `lot4-wip`), lot 6 (renommage de colonne suivi, rattachement par plusieurs colonnes, conservation du journal), lot 7 (entretien, M5 à M8).
+- **Reste du même fil** : lot 4 (U3, F5, fraîcheur visible : V0.32.0), lot 6 (renommage de colonne suivi, rattachement par plusieurs colonnes, conservation du journal), lot 7 (entretien, M5 à M8).
 
 ## État précédent : V0.31.8 (22 décembre 2026, audit externe, lots 2 et 5 : plusieurs postes sur la même CIBLE, écrans)
 
