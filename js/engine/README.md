@@ -392,7 +392,8 @@ deux pages pouvaient déplier le même envoi (versions en double, deux fois plus
   (le coup d'œil demande si **cette ligne-là** est encore ouverte, par son numéro : dans un flux continu il y a toujours une ligne plus récente,
   la plus récente ne dit donc rien), (c) son passage, après avoir lu le journal, y trouve des lignes dépliées plus récentes que tout ce que son
   passage précédent a laissé (`otherWorks`, au sceau juste quand il y a une clé : une ligne posée par la clé du formulaire ne passe pas pour le travail
-  d'un poste). Dans le cas (c), `yieldStep` décide : la page qui ne dépliait pas se retire aussitôt, **sans rien déplier** ; celle qui dépliait
+  d'un poste ; seules comptent des lignes **dépliées**, `isUnpacked` : la ligne d'essai du lien, ni reçue ni dépliée, faisait attendre une minute le
+  tout premier envoi ; leurs sceaux sont vérifiés à part, `checkSeals` oubliant ceux des lignes qu'on ne lui montre pas). Dans le cas (c), `yieldStep` décide : la page qui ne dépliait pas se retire aussitôt, **sans rien déplier** ; celle qui dépliait
   continue, et se retire si elle revoit le travail de l'autre deux passages de suite (`YIELD_STRIKES`). Sans cela, deux postes qui prenaient chacun
   les envois arrivés depuis le passage de l'autre ne se croisaient jamais et lisaient tous deux le journal à chaque coup d'œil (mesuré : 37 Mo par
   invité en 90 s de flux).
@@ -411,7 +412,8 @@ deux pages pouvaient déplier le même envoi (versions en double, deux fois plus
   l'accalmie (ou le passage des cinq minutes) ; `looks.behind` : un passage qui s'est retiré demande ce rafraîchissement. `noteTable` signale un changement quand l'historique montré change (`historyShape`), pour
   que l'hôte redessine.
 
-**Limites** : le poste qui travaille lit encore le journal en entier à chaque passage (un passage par coup d'œil tant que des envois arrivent) ; une
+**Limites** : le poste qui travaille lit encore le journal en entier à chaque passage (un passage par coup d'œil tant que des envois arrivent), et la
+destination deux fois quand il y écrit (avant, pour décider, et après, pour les numéros de ligne et les retouches : `copyTable`) ; une
 page qui ne travaille pas le lit une fois par salve de changements, pour son écran (une fois par minute au plus), et sa carte ne suit pas pendant un
 flux sans pause ; quand le poste qui travaillait est parti, le premier envoi suivant attend une minute, une fois ; après une heure sans aucune
 preuve d'un autre poste, le premier envoi peut être lu par plusieurs pages ; le poste qui travaille est celui qui a déplié le premier, pas

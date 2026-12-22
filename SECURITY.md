@@ -602,6 +602,12 @@ d'un document :
   document de A, dans les colonnes que A a cochées seulement, et A les relaie aux autres : c'est le pouvoir qu'il a déjà
   sur les valeurs, avec le contenu en plus. Qui n'a que la clé du formulaire peut faire attendre des morceaux de fichier
   dans le journal (50 Mo au plus, un jour au plus), sans dépôt.
+- Plusieurs pages ouvertes sur la même CIBLE se partagent le travail d'après ce qu'elles lisent dans le
+  journal (0.31.8) : une page qui y voit des lignes dépliées qu'elle n'a pas écrites laisse le pas à
+  l'autre poste, et reprend au bout d'une minute si rien n'avance. Avec une clé de signature, seules des
+  lignes au sceau juste comptent. Pour une réception sans clé (branchée avant la 0.8), qui détient la clé
+  du formulaire peut ainsi retarder la recopie d'une minute, pas l'empêcher ni y écrire autre chose que
+  ce qu'il pouvait déjà.
 - Les lignes dépliées présentes quand la CIBLE pose son sceau pour la première fois (ou pour une
   nouvelle clé) sont tenues pour bonnes. Un onglet resté ouvert sur une version d'avant la 0.9
   déplierait sans sceau : ces lignes seraient effacées comme suspectes, et la SOURCE renverra. Un

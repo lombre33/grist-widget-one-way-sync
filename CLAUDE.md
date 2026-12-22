@@ -408,7 +408,51 @@ Lu dans le code compilé des images Docker 1.7.22 et 1.7.23 (`docker cp <contene
 - **Essais, dans un vrai Grist 1.7.23** : parcours e2e complet vert (99 étapes, étape Protection comprise, environ 28 minutes sur 4 cœurs) ; `betises.mjs` `editeurSource,editeurCible,lecteurSource,lecteurCible` (le webhook arrive avec des éditeurs et lecteurs connectés, aucune erreur en console) ; `probe-surfaces.mjs` (223 routes refusées sur 415, comme avant) ; sondes jetables comparées 1.7.22 contre 1.7.23 (`apply` par un éditeur avec et sans droit de structure, éditeur sans lecture d'une colonne) : identiques aux trois tables ci-dessus près ; un éditeur sans droit de structure qui ouvre le widget de la CIBLE reçoit modification, ajout et suppression en 3 à 9 s, sur les deux versions. Non vérifié : DINUM lui-même (pare-feu et réglages de l'instance).
 - La branche V1 de la copie de structure (`claude/project-thread-wwc7x7`) utilise les mêmes actions : même verdict.
 
-## État : V0.31.7 (22 décembre 2026, audit externe, lot 1 : horloge du poste, écran de secours, verrous par document)
+## État : V0.31.8 (22 décembre 2026, audit externe, lots 2 et 5 : plusieurs postes sur la même CIBLE, écrans)
+
+V0.31.8 (suite de l'audit externe, même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). Constats traités : C1 à C4, M3, M4 (charge à plusieurs), U1, U2, U4 à U11 (écrans). **Moteur 5.8.0** (mineure : une fonction
+**facultative** de plus au port, `pickRows`, et `applyCount` ; un port d'avant est toujours accepté et garde le rythme d'avant ; tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés, `formulas-golden`
+vert ; dit dans `GFS-ETAT.md`). Mode d'emploi : `js/engine/README.md`, « Recopie à plusieurs postes ».
+- **Ce que c'était (mesuré à l'audit, remesuré sur la 0.31.7)** : Grist refuse `/compare` et `/sql` à qui ne lit pas tout le document, donc à tout éditeur non propriétaire dès que le widget a posé ses règles : sa page relisait le
+  journal entier (toutes les minutes au repos, toutes les 10 s tant que des lignes arrivent), chaque page dépliait et recopiait de son côté, et un passage lisait le journal deux fois.
+- **Coup d'œil** (`glance` de `engine/target/loop.js`, `openVerdict`, `journalMarks` de `logic/rhythm.js`) : `pickRows(table, { filter, sort, limit })` (`GET /tables/<t>/records`, `rest-port.js` ; `PORT_SHAPE.optional`) lit la plus
+  récente ligne ouverte du journal (`Sync_Applique` faux) : une ligne, 14 octets quand rien n'attend. Un passage n'a lieu que si une ligne attend **cette** page ; une fois par minute, la page demande aussi les cent numéros qui suivraient
+  la dernière ligne connue (`idsBeyond`, `PROBE_IDS`) : rien n'est téléchargé au repos. Avec ou sans la comparaison de Grist (`afterCompare`, `withoutCompare`). Le diagnostic dit quand le coup d'œil remplace la comparaison (`diag.recv.look`).
+- **Une lecture du journal par passage** : la recopie applique ses marques aux lignes déjà lues (`markedRows`), le dépliage relit seulement les lignes qu'il vient d'ajouter (`addedIds`, `PICK_MAX`) ; les écritures d'une page ne lui valent
+  plus un passage de plus (`applyCount`, `plainly` : seules les écritures hors de l'ordinaire rappellent un passage, `looks.again`).
+- **Un seul poste déplie** (`claimActions`) : le lot du dépliage commence par basculer `Sync_Applique` des lignes reçues qu'il retire ; Grist refuse tout le lot d'un second poste (`BulkUpdateRecord` d'une ligne disparue : 500 quand une
+  valeur change vraiment), qui n'écrit rien et ne dit pas d'erreur (`RACED`, `takenByOther`).
+- **Un seul poste travaille, les autres lui laissent le pas** (`looks.yields`, `YIELD_MS` une heure, renouvelée) : une page sait qu'un autre poste recopie quand elle perd la course du dépliage, quand la ligne qu'elle attendait a été
+  traitée sans elle (elle demande si **cette** ligne est encore ouverte : en flux continu la plus récente ne dit rien), ou quand son passage trouve des lignes **dépliées** au sceau juste qu'elle n'a pas écrites (`otherWorks`, `yieldStep` :
+  celle qui ne dépliait pas se retire sans rien déplier, celle qui dépliait au second croisement de suite, `YIELD_STRIKES`). Elle prend la suite si une ligne reçue reste ouverte une minute (`TAKEOVER_MS`), ou une version dépliée et pas
+  recopiée quinze secondes (`WAIT_MS` : l'autre poste n'a peut-être pas le droit d'écrire dans la table) ; ce passage-là ne laisse le pas à personne et efface le pas laissé (`looks.forced`). « Synchroniser », le retour sur la page et une
+  décision font toujours le travail (`looks.forcedAll`). Réception en lecture seule (`looks.seats`) : la page d'un propriétaire ne laisse le pas à personne, celle d'un éditeur laisse toujours une minute.
+- **Écran d'une page qui ne travaille pas** : relu au plus une fois par minute et seulement à l'accalmie (`scheduleRefresh`, `calmRefresh` : deux coups d'œil de suite sans ligne laissée à un autre ; `looks.behind`). Une recopie croisée
+  avec le ménage d'un autre poste n'est plus une erreur (`OVERTAKEN`, `marksGone` : Grist refuse le lot qui marque une ligne disparue ; rien n'est écrit, le passage suivant relit).
+- **Mesuré dans un vrai Grist 1.7.23** (`ONLY=plusieursPersonnes USERS=10 ROWS=5000 COLS=20 REST_S=150 SECONDS=90 node tests/e2e/charge.mjs` : un propriétaire et dix éditeurs sur la même CIBLE, journal de 3,98 Mo par lecture ; la 0.31.7
+  puis cette version, même machine) : au repos 150 s, 16,5 Mo par invité puis **0,02 Mo** ; une cellule modifiée, propriétaire 21,4 Mo puis 10 Mo, invités 5,7 puis 5,9 Mo (une lecture pour leur écran, inchangé) ; flux de 90 s (56 envois), propriétaire 126 Mo puis **10,7 Mo**,
+  invités 88 Mo en moyenne puis **16 Mo** (72 Mo pour celui qui travaille), 220 actions dans l'historique de la CIBLE puis **93** ; ni perte, ni doublon, ni écran en erreur ; convergence 3 s puis 10 s après l'arrêt du flux.
+- **Défaut trouvé par la mesure, corrigé avant la poussée** : la ligne d'essai du lien (« Tester le lien » pose par le formulaire une ligne ni reçue ni dépliée, `form-link.js`) était prise pour le travail d'un autre poste : la page
+  laissait le pas à personne et le tout premier envoi attendait une minute (5 000 lignes : 1 min 39 au lieu de 49 s). `otherWorks` ne regarde que des lignes dépliées (`isUnpacked`) et vérifie leurs sceaux à part (`checkSeals` oublie
+  les sceaux des lignes qu'on ne lui montre pas : ne jamais lui donner un sous-ensemble avec le cache du journal).
+- **Limites dites** (README du moteur) : la page qui travaille lit encore, à chaque passage qui écrit, le journal une fois et la destination deux fois (avant et après l'écriture, `copyTable` : 3,9 Mo et 2 × 1,7 Mo ici) ; une page qui ne travaille pas lit une fois par série de changements pour son écran, et sa carte ne suit pas
+  pendant un flux sans pause ; reprendre un poste parti coûte une minute, une fois ; après une heure sans preuve d'un autre poste, le premier envoi peut être lu par plusieurs pages ; le poste qui travaille est celui qui a déplié le
+  premier, pas forcément celui d'un propriétaire ; une réception sans clé de signature ne distingue pas une ligne dépliée posée par la clé du formulaire du travail d'un poste (retard d'une minute, pas un blocage) ; plus de cent lignes
+  ajoutées puis toutes nettoyées entre deux coups d'œil : l'écran suit au passage des cinq minutes.
+- **Écrans (lot 5, `js/` hors moteur)**. U4 : un avis long tient en une ou deux phrases suivies de « En savoir plus » (`brief(key, vars, id)` de `js/ui.js`, marque « ¶ » dans le texte, `tParts`, `common.more`). U5 : chaque assistant dit
+  l'étape et le document où l'on est (`openWizard({ place })`, `wizard.step.source|target`, `wizard.end.*`) et l'étape Lien prévient avant de quitter la page (`recv.link.leave`). U6 : la règle « page ouverte » dite à la fin de
+  l'installation des deux côtés (`send.keepOpen`, `recv.keepOpen`). U7 : les boutons rares de la carte de réception sous « Plus d'actions » (`details.more-actions`, `recv.action.more` ; l'e2e les ouvre par `openMore` de
+  `tests/e2e/shared.mjs`). U8 à U11 : polices de 12 px au moins, lien du document de 24 px de haut, flèches du clavier dans `pickField` (`pickMove` de `js/pick.js`), exemple et « Facultatif » pour le nom du document
+  (`send.docName.example`, `send.docName.hint`). U1, U2 : lexique « Les mots du widget » en tête du tutoriel (`lex.*`) ; **choix du coordinateur, pas d'Antoine** (carte retirée, il peut le changer) : on garde les mots export, réception,
+  lien, partage et on les explique. Tutoriel intégré et `docs/04` : paragraphe « À plusieurs ».
+- **Reste du même fil** : lot 3 (M2, notes écrites par deux postes : codé, branche locale `lot3-wip`, à reposer sur cette version), lot 4 (U3, F5, fraîcheur visible hors du widget : carte de décision posée à Antoine, option recommandée
+  « table d'état calculée par Grist »), lot 6 (renommage de colonne suivi, rattachement par plusieurs colonnes, conservation du journal), lot 7 (entretien, M5 à M8).
+- Testé : unit 666 (`engine-looks` : 22 essais sur deux postes joués à la main, dont flux continu, poste parti, poste qui déplie sans pouvoir recopier, recopie croisée, lecture seule, ligne d'essai du lien ; `engine-looks-compare` ;
+  `rest-port` ; contre-épreuves faites sur trois essais) ; vrai Grist 1.7.23 : mesure ci-dessus, et **parcours e2e complet vert d'un seul tenant, 107 étapes** (environ 40 minutes, depuis un worktree propre sur le dernier commit de code, étape Protection comprise).
+- **Pièges de l'essai** : dans `engine-looks`, `alice(ville)` date la version de la longueur du nom : une ville plus courte est une version plus ancienne, ignorée ; une page d'éditeur au repos ne regarde que toutes les 30 s (attendre
+  trois pas de 10 s) ; `charge.mjs` compte « tables lues en entier » les trames WebSocket de plus de 100 ko ; un parcours lancé en fond se donne un `timeout` long (30 min par défaut).
+
+## État précédent : V0.31.7 (22 décembre 2026, audit externe, lot 1 : horloge du poste, écran de secours, verrous par document)
 
 V0.31.7 (Antoine, 22 décembre : « lancer un fil sur Fable 5.2 d'audit macro du widget […] dans la peau d'un expert externe » : code, fonctionnalités dont « tient-il la charge d'une dizaine d'utilisateurs », UI/UX ;
 rapport : Claude Doc « Audit externe du widget Sync+ : code, fonctionnalités, UI/UX », sondes et captures dans `/mnt/project-files/notes/audit-externe-2026-12-22/` ; puis : « tu peux tout traiter sauf le M1 ce n'est pas
@@ -435,7 +479,7 @@ vraiment si grave » : **le code de contrôle de 6 caractères (M1) reste tel qu
   cas limites (renommage de colonne, rattachement par plusieurs colonnes, conservation du journal), entretien (M5 à M8).
 - Testé : unit 634 (`engine-clock` : réception signée sur un poste en retard de 20 minutes, réception sans clé dont la ligne attend puis est recopiée par un poste à l'heure ; `journal` ; `engine-locks` ; `boot` ; `rest-port` ;
   contre-épreuve : `engine-clock` échoue sur le code d'avant) ; vrai Grist : `ONLY=horlogeEnRetard` de `tests/e2e/silencieux.mjs` (arrivée en 6 s, avis de l'horloge, aucune arrivée suspecte), écran de secours vu avec
-  `i18n/fr.json` bloqué.
+  `i18n/fr.json` bloqué. Parcours e2e complet : 91 étapes vertes d'un seul tenant, puis les huit dernières séries une à une (après l'aléa connu de `protectSteps`).
 
 ## État précédent : V0.31.6 (22 décembre 2026, Échange à plusieurs : plus de saisie perdue, plusieurs partages sur la même table)
 

@@ -52,6 +52,7 @@ ouvertes ensuite chargent.
 | `celluleGeante`, `colonnesLarges`, `grandeTable` | cellule de plusieurs Mo, 120 colonnes, 100 000 lignes |
 | `plusieursDestinataires`, `beaucoupDestinataires` | 3 destinataires, puis 256 sur une dizaine de lignes |
 | `modifMasse`, `renvoisRepetes` | modifications en masse pendant un envoi, renvois enchaînés |
+| `plusieursPersonnes` | un propriétaire et `USERS` éditeurs (10 par défaut) gardent la page CIBLE ouverte : ce que chaque page télécharge au repos, pour une cellule, pendant un flux (`ROWS`, `COLS`, `REST_S`, `SECONDS`) |
 
 Mesures (Grist 1.7.22, une machine de test, un seul Grist) :
 
@@ -72,6 +73,13 @@ Mesures (Grist 1.7.22, une machine de test, un seul Grist) :
 - `grandeTable` : 100 000 lignes × 5 colonnes arrivent entières en 11 min 35, sans erreur d'envoi, file jamais bloquée
   (la liste des clés part en 256 seaux, le lot en tranches).
 - `beaucoupDestinataires` (256 destinataires, 10 lignes) : voir le tableau des trouvailles.
+- `plusieursPersonnes` (Grist 1.7.23, un propriétaire et dix éditeurs sur la même CIBLE, 5 000 lignes × 20 colonnes, journal de
+  3,98 Mo par lecture ; la 0.31.7, puis la 0.31.8) : **au repos** pendant 150 s, chaque éditeur téléchargeait 16,5 Mo (le journal
+  relu chaque minute), puis 0,02 Mo ; **une cellule modifiée** : propriétaire 21,4 Mo puis 10 Mo, éditeurs 5,7 puis 5,9 Mo (inchangé : une lecture pour leur écran) ;
+  **flux de 90 s** (cinq lignes modifiées toutes les 1,5 s, des ajouts, des suppressions) : propriétaire 126 Mo puis 10,7 Mo,
+  éditeurs 88 Mo en moyenne puis 16 Mo (72 Mo pour le poste qui recopie), 220 actions dans l'historique de la CIBLE puis 93.
+  Dans les deux cas ni perte ni doublon ; la CIBLE rejoint la SOURCE 3 s puis 10 s après l'arrêt du flux. Depuis la 0.31.8 un seul
+  poste déplie et recopie, les autres lui laissent le pas et ne lisent que pour leur écran (une fois par minute au plus).
 
 ## « L'humain qui clique partout » (`tests/e2e/betises.mjs`)
 
@@ -157,4 +165,7 @@ Quatre relevés qui se lisent bien en quelques mots :
 - Une ligne de plus de 1 Mo à elle seule (quelques cellules géantes) ne peut pas partir : la CIBLE le dit (« 1 ligne
   ne peut pas arriver »), les autres lignes arrivent. La limite de Grist (1 Mo par envoi) reste celle du format du
   lot. Les tables de 100 000 lignes passent (voir `grandeTable`).
+- À plusieurs sur la même CIBLE (0.31.8) : le poste qui recopie lit encore, à chaque passage qui écrit, le journal une fois et la table deux
+  fois, avant et après l'écriture (3,9 Mo et 2 × 1,7 Mo pour 5 000 lignes × 20 colonnes) ; s'il ferme sa page, un autre prend la suite en une minute environ ; la carte d'une page
+  qui ne recopie pas suit avec une minute de retard, et attend la fin d'un flux sans pause.
 - Onglet caché du navigateur : les minuteries sont ralenties (une fois par minute) ; non testable sans tête.
