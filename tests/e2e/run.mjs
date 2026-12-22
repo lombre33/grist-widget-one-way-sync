@@ -468,6 +468,203 @@ try {
   }
   const rawRows = async (doc, journal) => (await records(doc, journal)).filter(r => r.Synchro_Type);
 
+  // Deux partages en Échange distincts sur la même table de A (B d'un côté, D de l'autre), puis un second participant (C)
+  // au premier : ce qu'un partenaire change, ajoute ou coche Supprime arrive chez tous, par A.
+  async function multiExportSteps() {
+    const a = await fichesDoc('Partages A');
+    const b = await newDocWithWidget('Partages B');
+    const d = await newDocWithWidget('Partages D');
+    const c = await newDocWithWidget('Partages C');
+    const fiches = async doc => Object.fromEntries((await records(doc, 'Fiches')).map(r => [r.Nom, r]));
+    const seenIn = async (w, ok, what) => { await openWidget(w.url); return waitFor(async () => ok(await fiches(w.doc)), what, 45000); };
+    const edit = async (doc, nom, values) => applyActions(doc, [['UpdateRecord', 'Fiches', (await fiches(doc))[nom].id, values]]);
+    const exchange = async (partner, name, known) => {
+      await dialogButton('Ajouter un destinataire').click();
+      await dialog().getByRole('radio', { name: /Échange/ }).check();
+      await dialogButton('Créer l’invitation').click();
+      const { form, code } = await returnInvitation(a, known);
+      await approve(await accept(partner.doc, partner.url, code, `« ${name} » : table Fiches.`), { url: a.url });
+      return form;
+    };
+    await startExport(a, 'Fiches', 'Partage');
+    const back1 = await exchange(b, 'Partage', []);
+    await openWidget(a.url);
+    await newExport('Fiches', 'Équipe');
+    await exchange(d, 'Équipe', [back1]);
+    await seenIn(b, r => r.Anna && r.Basile && r.Céline, 'B reçoit les fiches de A');
+    await seenIn(d, r => r.Anna && r.Basile && r.Céline, 'D reçoit les fiches de A');
+
+    await edit(b.doc, 'Basile', { Ville: 'Brest' });
+    await seenIn(a, r => r.Basile.Ville === 'Brest', 'A reçoit la modification de B');
+    await seenIn(d, r => r.Basile.Ville === 'Brest', 'D, d\'un autre partage, reçoit la modification de B par A');
+    await edit(d.doc, 'Anna', { Ville: 'Dax' });
+    await seenIn(a, r => r.Anna.Ville === 'Dax', 'A reçoit la modification de D');
+    await seenIn(b, r => r.Anna.Ville === 'Dax', 'B reçoit la modification de D par A');
+
+    // B et D modifient chacun sa ligne pendant que personne n'a la page : A recopie les deux journaux d'affilée.
+    await page.goto('about:blank');
+    await edit(b.doc, 'Anna', { Ville: 'Sens' });
+    await edit(d.doc, 'Céline', { Ville: 'Agde' });
+    await new Promise(r => setTimeout(r, 3000));
+    await seenIn(a, r => r.Anna.Ville === 'Sens' && r.Céline.Ville === 'Agde', 'A reçoit les deux');
+    await seenIn(d, r => r.Anna.Ville === 'Sens', 'D reçoit la ligne de B');
+    await seenIn(b, r => r.Céline.Ville === 'Agde', 'B reçoit la ligne de D');
+
+    await edit(b.doc, 'Céline', { Supprime: true });
+    await seenIn(a, r => r.Céline?.Supprime === true, 'A garde Céline, cochée Supprime');
+    await seenIn(d, r => !r.Céline, 'D efface Céline, supprimée par B');
+    await applyActions(d.doc, [['AddRecord', 'Fiches', null, { Nom: 'Élise', Ville: 'Caen' }]]);
+    await seenIn(a, r => r.Élise?.Ville === 'Caen', 'A reçoit l\'ajout de D');
+    await seenIn(b, r => r.Élise?.Ville === 'Caen', 'B reçoit l\'ajout de D par A');
+    step('Deux partages en Échange sur la même table : modifications, ajouts et suppressions passent d\'un partage à l\'autre par A');
+
+    // C rejoint le partage de B : ce que C change arrive chez D, ce que D change arrive chez B et C.
+    await openWidget(a.url);
+    const partage = () => widget().locator('article.card', { hasText: 'Partage' }).first();
+    await partage().getByRole('button', { name: 'Ajouter un participant' }).click();
+    await dialogButton('Créer l’invitation').click();
+    const known = await publishedForms(a.doc);
+    const { code: codeC } = await returnInvitation(a, known);
+    await approve(await accept(c.doc, c.url, codeC, '« Partage » : table Fiches.'), { url: a.url });
+    const names = async doc => Object.values(await fiches(doc)).filter(r => !r.Supprime).map(r => `${r.Nom}:${r.Ville}`).sort().join();
+    await openWidget(c.url);
+    await waitFor(async () => (await names(c.doc)) === (await names(a.doc)), 'C reçoit les fiches de A', 45000);
+    await edit(c.doc, 'Anna', { Ville: 'Troyes' });
+    await seenIn(a, r => r.Anna.Ville === 'Troyes', 'A reçoit la modification de C');
+    await seenIn(d, r => r.Anna.Ville === 'Troyes', 'D reçoit la modification de C par A');
+    await seenIn(b, r => r.Anna.Ville === 'Troyes', 'B reçoit la modification de C par A');
+    await edit(d.doc, 'Basile', { Ville: 'Uzès' });
+    await seenIn(a, r => r.Basile.Ville === 'Uzès', 'A reçoit la modification de D');
+    await seenIn(b, r => r.Basile.Ville === 'Uzès', 'B reçoit la modification de D par A');
+    await seenIn(c, r => r.Basile.Ville === 'Uzès', 'C reçoit la modification de D par A');
+    await edit(d.doc, 'Élise', { Supprime: true });
+    await seenIn(a, r => r.Élise?.Supprime === true, 'A garde Élise, cochée Supprime');
+    await seenIn(b, r => !r.Élise, 'B efface Élise');
+    await seenIn(c, r => !r.Élise, 'C efface Élise');
+    await new Promise(r => setTimeout(r, 12000));
+    const all = await names(a.doc);
+    for (const w of [b, c, d]) assert.equal(await names(w.doc), all, 'les quatre documents se lisent pareil');
+    step('Plusieurs partages avec plusieurs participants : les quatre documents convergent');
+
+    // Une saisie faite pile entre la lecture et l'écriture de la recopie (deux personnes au même instant, sur la même ligne) :
+    // la recopie ne l'écrase pas (voir unchangedGuard). L'écriture de la recopie est retenue le temps de la saisie.
+    let during = null;
+    await page.exposeFunction('saisiePendantLaRecopie', () => during?.());
+    const race = async (w, typed, arriving) => {
+      await openWidget(w.url);
+      await new Promise(r => setTimeout(r, 4000));
+      const frame = page.frames().find(f => f.url().startsWith(`http://localhost:${WIDGET_PORT}`));
+      during = async () => { during = null; await typed(); };
+      await frame.evaluate(() => {
+        const real = grist.docApi.applyUserActions.bind(grist.docApi);
+        window.raced = 0;
+        grist.docApi.applyUserActions = async (actions, ...rest) => {
+          if (!window.raced && actions.some(a => a[1] === 'Fiches')) {
+            window.raced = 1;
+            await window.saisiePendantLaRecopie();
+          }
+          return real(actions, ...rest);
+        };
+      });
+      await arriving();
+      await waitFor(() => frame.evaluate(() => window.raced === 1), 'la recopie a essayé d\'écrire', 45000);
+      // Deux passages de plus : la recopie relit et ne défait pas la saisie.
+      await new Promise(r => setTimeout(r, 15000));
+      assert.equal(await page.locator('.test-notifier-toast-wrapper').count(), 0, 'Grist n\'affiche aucune erreur à la personne');
+      return frame;
+    };
+    // Chez un participant.
+    await race(d, () => edit(d.doc, 'Basile', { Ville: 'Dijon' }), () => edit(a.doc, 'Basile', { Ville: 'Lille' }));
+    assert.equal((await fiches(d.doc)).Basile.Ville, 'Dijon', 'D garde ce qu\'il vient de saisir');
+    await seenIn(a, r => r.Basile.Ville === 'Dijon', 'A reçoit la saisie de D, la plus récente');
+    await seenIn(b, r => r.Basile.Ville === 'Dijon', 'B aussi');
+    // Chez A, qui administre.
+    await race(a, () => edit(a.doc, 'Basile', { Ville: 'Nancy' }), () => edit(b.doc, 'Basile', { Ville: 'Metz' }));
+    assert.equal((await fiches(a.doc)).Basile.Ville, 'Nancy', 'A garde ce qu\'il vient de saisir');
+    await seenIn(b, r => r.Basile.Ville === 'Nancy', 'B reçoit la saisie de A');
+    await seenIn(c, r => r.Basile.Ville === 'Nancy', 'C aussi');
+    await seenIn(d, r => r.Basile.Ville === 'Nancy', 'D aussi');
+    // Une suppression qui arrive pendant une saisie sur la même ligne : la saisie, plus récente, la garde partout.
+    await race(d, () => edit(d.doc, 'Anna', { Ville: 'Reims' }), () => edit(a.doc, 'Anna', { Supprime: true }));
+    assert.equal((await fiches(d.doc)).Anna?.Ville, 'Reims', 'D garde la ligne qu\'il modifie');
+    await seenIn(a, r => r.Anna?.Ville === 'Reims' && !r.Anna.Supprime, 'A décoche : la saisie de D est plus récente');
+    await seenIn(b, r => r.Anna?.Ville === 'Reims', 'B retrouve la ligne');
+    await seenIn(c, r => r.Anna?.Ville === 'Reims', 'C retrouve la ligne');
+    step('Saisie faite pile pendant la recopie, chez un participant et chez A, modification ou suppression : gardée partout');
+
+    // Cinq personnes, chacune sur son navigateur, ont la page ouverte en même temps (deux sur A) pendant des saisies au hasard sur
+    // les mêmes lignes : tous les documents finissent pareils, sans doublon, et chaque ligne a la dernière saisie faite.
+    await applyActions(a.doc, [['BulkAddRecord', 'Fiches', Array(8).fill(null), { Nom: Array.from({ length: 8 }, (_, i) => `L${i}`), Ville: Array(8).fill('Départ') }]]);
+    await openWidget(a.url);
+    for (const w of [b, c, d]) await seenIn(w, r => r.L7, 'les huit lignes arrivent');
+    await page.goto('about:blank');
+    const people = [];
+    for (const w of [a, a, b, c, d]) {
+      const ctx = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1100, height: 700 } });
+      const tab = await ctx.newPage();
+      tab.on('console', m => m.type() === 'error' && m.location().url?.startsWith(`http://localhost:${WIDGET_PORT}`) && errors.push(m.text()));
+      await tab.goto(`${env.grist}/test/login?username=${env.email}&name=Test&next=${env.grist}/`);
+      await tab.goto(w.url);
+      people.push(ctx);
+    }
+    await new Promise(r => setTimeout(r, 12000));
+    let seed = Number(process.env.SEED || 7);
+    const rnd = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const want = {};
+    const docs = [a, b, c, d];
+    let added = 0;
+    for (let i = 0; i < Number(process.env.EDITS || 60); i++) {
+      const at = rnd(docs.length);
+      const rows = Object.values(await fiches(docs[at].doc)).filter(r => /^[LN]/.test(r.Nom) && !r.Supprime);
+      const pickRow = rows[rnd(Math.max(rows.length, 1))];
+      const kind = rnd(20);
+      if (process.env.TRACE) console.log(`  ${i} doc${at} ${kind === 0 || !pickRow ? 'ajoute' : kind <= 2 ? 'supprime' : 'modifie'} ${pickRow?.Nom || ''} ${Date.now() % 1000000}`);
+      if (kind === 0 || !pickRow) {
+        const nom = `N${added++}`;
+        await applyActions(docs[at].doc, [['AddRecord', 'Fiches', null, { Nom: nom, Ville: `${at}-${i}` }]]);
+        want[nom] = `${at}-${i}`;
+      } else if (kind <= 2) {
+        await applyActions(docs[at].doc, [['UpdateRecord', 'Fiches', pickRow.id, { Supprime: true }]]);
+        want[pickRow.Nom] = null;
+      } else {
+        await applyActions(docs[at].doc, [['UpdateRecord', 'Fiches', pickRow.id, { Ville: `${at}-${i}` }]]);
+        want[pickRow.Nom] = `${at}-${i}`;
+      }
+      await new Promise(r => setTimeout(r, Number(process.env.GAP || 200) + rnd(Number(process.env.SPREAD || 1300))));
+    }
+    const snapshot = async w => JSON.stringify(Object.values(await fiches(w.doc)).filter(r => /^[LN]/.test(r.Nom) && !r.Supprime).map(r => `${r.Nom}:${r.Ville}`).sort());
+    let same = 0;
+    const deadline = Date.now() + 240000;
+    let shots = [];
+    while (same < 5 && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 4000));
+      shots = await Promise.all(docs.map(snapshot));
+      same = new Set(shots).size === 1 ? same + 1 : 0;
+    }
+    for (const ctx of people) await ctx.close();
+    if (process.env.TRACE && new Set(shots).size > 1) {
+      const all = shots.flatMap(x => JSON.parse(x));
+      const odd = [...new Set(all.filter(x => shots.filter(y => JSON.parse(y).includes(x)).length < 4).map(x => x.split(':')[0]))];
+      for (const [n, w] of docs.entries()) {
+        const rows = await records(w.doc, 'Fiches');
+        const tables = (await records(w.doc, '_grist_Tables')).map(tb => tb.tableId).filter(id => id.startsWith('Journal_'));
+        for (const nom of odd) {
+          console.log(`doc${n} ${nom} table:`, JSON.stringify(rows.filter(r => r.Nom === nom)));
+          for (const j of tables) console.log(`doc${n} ${j}:`, JSON.stringify((await records(w.doc, j)).filter(r => JSON.stringify(r).includes(`\\"Nom\\": \\"${nom}\\"`) || r.Synchro_Donnees?.includes(`"Nom": "${nom}"`)).map(r => [r.id, r.Sync_Etat, r.Supprime, r.MajLe, r.Synchro_Donnees, r.Sync_Recu])));
+        }
+      }
+    }
+    assert.equal(new Set(shots).size, 1, `les documents diffèrent : ${JSON.stringify(shots.map(x => JSON.parse(x)))}`);
+    for (const w of docs) {
+      const keys = (await records(w.doc, 'Fiches')).map(r => r.id_sync);
+      assert.equal(new Set(keys).size, keys.length, 'aucune ligne en double');
+    }
+    const end = JSON.parse(shots[0]).map(x => x.split(':'));
+    const wrong = Object.entries(want).filter(([nom, ville]) => (end.find(e => e[0] === nom)?.[1] ?? null) !== ville);
+    assert.deepEqual(wrong.map(([nom, ville]) => `${nom} : attendu ${ville}, lu ${end.find(e => e[0] === nom)?.[1] ?? 'effacée'}`), [], 'la dernière saisie de chaque ligne l\'emporte');
+    step('Cinq personnes avec la page ouverte pendant les saisies : documents identiques, sans doublon, la dernière saisie gagne');
+  }
+
   // --- Échange : deux documents se tiennent à jour l'un l'autre. A invite (formulaire de retour
   // publié chez A, son lien dans le code), B accepte et répond, A approuve. Une modification va
   // d'un côté à l'autre sans revenir (pas d'écho) ; la plus récente l'emporte ; la case Supprime
@@ -579,6 +776,30 @@ try {
     await applyActions(c.doc, [['UpdateRecord', 'Fiches', (await fiches(c.doc)).Damien.id, { Supprime: true }]]);
     await seenIn(a, r => (r.Damien || {}).Supprime === true, 'A garde Damien, cochée Supprime');
     await seenIn(b, r => !r.Damien, 'B efface Damien');
+
+    // Croisements : B et C changent les mêmes lignes avant que A ait rien recopié. La modification la plus récente l'emporte
+    // partout, heure comprise (Grist la remplaçait par celle de la recopie : le partenaire lu en premier gagnait, voir keepTimes).
+    await applyActions(a.doc, [['BulkAddRecord', 'Fiches', [null, null, null], { Nom: ['Gaston', 'Hélène', 'Igor'], Ville: ['Pau', 'Pau', 'Pau'] }]]);
+    await openWidget(a.url);
+    await seenIn(b, r => r.Gaston && r.Hélène && r.Igor, 'B reçoit les trois lignes ajoutées');
+    await seenIn(c, r => r.Gaston && r.Hélène && r.Igor, 'C reçoit les trois lignes ajoutées');
+    await page.goto('about:blank'); // aucun widget ouvert pendant les saisies
+    const edit = async (doc, nom, values) => applyActions(doc, [['UpdateRecord', 'Fiches', (await fiches(doc))[nom].id, values]]);
+    await edit(b.doc, 'Gaston', { Ville: 'Brest' }); // même cellule, B puis C
+    await edit(c.doc, 'Hélène', { Ville: 'Reims' }); // C modifie, puis B supprime
+    await edit(b.doc, 'Igor', { Supprime: true }); // B supprime, puis C modifie
+    await new Promise(r => setTimeout(r, 2000));
+    await edit(c.doc, 'Gaston', { Ville: 'Nice' });
+    await edit(b.doc, 'Hélène', { Supprime: true });
+    await edit(c.doc, 'Igor', { Ville: 'Agen' });
+    await new Promise(r => setTimeout(r, 3000));
+    const latest = (await fiches(c.doc)).Gaston.MajLe;
+    const crossed = r => r.Gaston?.Ville === 'Nice' && (!r.Hélène || r.Hélène.Supprime) && r.Igor?.Ville === 'Agen' && !r.Igor.Supprime;
+    await seenIn(a, crossed, 'A : les modifications les plus récentes l\'emportent');
+    assert.equal((await fiches(a.doc)).Gaston.MajLe, latest, 'A garde l\'heure de la version, pas celle de la recopie');
+    await seenIn(b, crossed, 'B : les mêmes valeurs');
+    await seenIn(c, crossed, 'C : les mêmes valeurs');
+    step('Échange à plusieurs : modifications et suppressions croisées, la plus récente l\'emporte partout');
 
     await openWidget(a.url);
     await revoke(widget().locator(`.person[data-memo*="${c.doc.slice(0, 10)}"]`));
@@ -2960,8 +3181,8 @@ try {
     step('Protection : Grist refuse les règles (colonne effacée) — message précis, aucun export, avis dans l\'onglet, règle d\'autrui intacte ; corrigée, tout reprend');
   }
 
-  // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
-  const only = Object.entries({ EXCHANGE: exchangeSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
+  // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_MULTI=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
+  const only = Object.entries({ EXCHANGE: exchangeSteps, MULTI: multiExportSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
   if (only) {
     await only[1]();
     assert.deepEqual(errors, [], 'aucune erreur dans la console');
@@ -4008,6 +4229,7 @@ try {
   step('Lien public coupé, export supprimé : plus rien de lisible');
 
   await exchangeSteps();
+  await multiExportSteps();
   await filesSteps();
   await exchangeFilesSteps();
   await optionsSteps();

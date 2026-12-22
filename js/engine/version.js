@@ -335,7 +335,18 @@
 //         `mergeDuplicates(journal, table)` (loop.js, sur clic d'un propriétaire après confirmation, jamais seul) gardent la ligne d'ici avec la clé et
 //         les valeurs reçues et retirent la ligne reçue. Pour un hôte : `state.results.get(journal).tables[…].matching` peut valoir cet objet (syncPlus :
 //         `recv.matching.*`). Port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés.
-export const ENGINE_VERSION = '5.5.0';
+// 5.6.0 (22 décembre 2026, Échange à plusieurs : modifications croisées et plusieurs partages sur la même table) :
+//         trois pertes rejouées dans un vrai Grist, toutes en Échange. (1) **La recopie changeait l'heure des versions reçues** : toute action
+//         après l'écriture d'une ligne (marques du journal) faisait recalculer la formule `MajLe`, qui prenait l'heure de la recopie : une
+//         saisie faite ailleurs entre-temps devenait « plus ancienne » et se perdait. Les heures sont réécrites en dernier (`keepTimes`).
+//         (2) **Deux exports en Échange sur la même table ne se relayaient pas**, et une suppression reçue de l'un effaçait la ligne : l'autre
+//         ne l'apprenait jamais. La ligne `echange` garde un historique `[heure, débuts de clé]` (lu par `origin` dans la formule du lot), et le
+//         document qui administre traite une table partagée comme à plusieurs (`copyContext().shared`). **Le texte des formules de `Synchro`
+//         change** (`formulas-golden` mis à jour) ; une ancienne valeur (un nombre) reste lue, et les formules se réécrivent à l'ouverture.
+//         (3) **Une saisie faite entre la lecture et l'écriture de la recopie était écrasée** : `unchangedGuard` fait échouer toute l'écriture
+//         si une ligne touchée n'a plus l'heure lue ; le passage suivant relit. Port, tables, codes (`CODE_FORMAT` 2) inchangés. Tous les
+//         documents d'un Échange doivent recharger la nouvelle version.
+export const ENGINE_VERSION = '5.6.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

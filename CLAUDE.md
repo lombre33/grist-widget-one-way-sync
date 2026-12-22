@@ -408,7 +408,40 @@ Lu dans le code compilé des images Docker 1.7.22 et 1.7.23 (`docker cp <contene
 - **Essais, dans un vrai Grist 1.7.23** : parcours e2e complet vert (99 étapes, étape Protection comprise, environ 28 minutes sur 4 cœurs) ; `betises.mjs` `editeurSource,editeurCible,lecteurSource,lecteurCible` (le webhook arrive avec des éditeurs et lecteurs connectés, aucune erreur en console) ; `probe-surfaces.mjs` (223 routes refusées sur 415, comme avant) ; sondes jetables comparées 1.7.22 contre 1.7.23 (`apply` par un éditeur avec et sans droit de structure, éditeur sans lecture d'une colonne) : identiques aux trois tables ci-dessus près ; un éditeur sans droit de structure qui ouvre le widget de la CIBLE reçoit modification, ajout et suppression en 3 à 9 s, sur les deux versions. Non vérifié : DINUM lui-même (pare-feu et réglages de l'instance).
 - La branche V1 de la copie de structure (`claude/project-thread-wwc7x7`) utilise les mêmes actions : même verdict.
 
-## État : V0.31.5 (14 décembre 2026, le rattachement ne double plus ce qui se lit pareil, et dit les doublons qui restent)
+## État : V0.31.6 (22 décembre 2026, Échange à plusieurs : plus de saisie perdue, plusieurs partages sur la même table)
+
+V0.31.6 (Antoine, 22 décembre : annuaire référentiel mis en production, synchronisé dans les deux sens ; « on est comment sur la sync
+dans le deux sens en terme de fiabilité ? […] gestion multi utilisateur », puis « je te laisse corriger les erreurs sans régression […]
+une même donnée source, mais plusieurs partages dans les deux sens sur cette même donnée et au sein de chaque partage plusieurs users »).
+**Moteur 5.6.0** (mineure : port, tables, codes (`CODE_FORMAT` 2) inchangés ; **le texte des formules de `Synchro` change**, `formulas-golden`
+mis à jour ; dit dans `GFS-ETAT.md`). Trois pertes, toutes en Échange et toutes rejouées dans un vrai Grist 1.7.23 avant correction.
+- **Heure des versions reçues** : dans un lot d'écritures, Grist oublie les exemptions de formule à **chaque action** (`_prevent_recompute_map`,
+  grist-core) ; les marques du journal écrites après la table faisaient recalculer `MajLe`, qui prenait l'heure de la recopie et l'emportait sur
+  des saisies plus récentes (deux partenaires modifiant la même ligne avant que A recopie : la seconde était perdue). `keepTimes`
+  (`logic/consolidation.js`) réécrit les heures dans les **deux dernières actions** du lot (+0,001 s puis la valeur, sinon Grist écarte
+  l'écriture qui ne change rien) ; les refus « corriger » donnent aussi la clé.
+- **Plusieurs exports en Échange sur la même table** : ils ne se relayaient pas (l'écho tu venait d'un seul horodatage) et une coche `Supprime`
+  reçue de l'un effaçait la ligne de A, l'autre ne l'apprenait jamais. La ligne `echange` garde un historique `[[heure, débuts de clé ou
+  null au-delà de SWAP_KEYS_MAX = 2 000]]` sur `2 × WINDOW_S` (`formulas.js`, ancienne valeur numérique encore lue) ; `origin(r)` rend
+  l'export d'où vient une ligne recopiée ; `copyContext().shared` traite comme « à plusieurs » une table couverte par un autre export en
+  Échange. Une table partagée garde donc chez A les lignes cochées (comportement nouveau pour deux exports à un participant chacun). L'ancien
+  espacement de 6 s entre deux recopies ne vaut plus que pour un document dont les formules n'ont pas pu être réécrites (`spacingNeeded`).
+- **Saisie pendant la recopie** : la recopie lit la destination puis écrit ; une saisie faite entre les deux était écrasée alors qu'elle était
+  déjà partie (écho tu : les documents divergeaient). `unchangedGuard` met en tête du lot un « ajout ou mise à jour » par `(id, MajLe)` qui ne met
+  rien à jour et dont l'ajout ne peut qu'échouer (`id` au-delà de 1 000 000, `KeyError 'id'` en 1.7.23) : une ligne changée ou effacée fait
+  échouer **tout** le lot, `copyTable` rend le passage sans écriture (`changedMeanwhile`), sans bandeau d'échec, et le suivant relit. Coût
+  nul sans écriture ; 2 000 lignes gardées : environ 400 ms avec l'écriture.
+- **Limites dites** : la règle vaut **par ligne**, pas par cellule (et, entre deux exports de colonnes différentes, une saisie plus ancienne que la
+  dernière reçue d'un autre partage est ignorée) ; une ligne vraiment effacée ne se propage pas (seulement `Supprime`) ; la même personne ajoutée
+  par deux partenaires fait deux lignes ; un filtre de lignes en Échange n'enlève rien chez le partenaire ; l'horloge d'un poste en retard de
+  plus de 10 minutes détruit les arrivées (dit par le fil d'audit, non traité). **Tous les documents d'un Échange doivent recharger** la nouvelle
+  version (un ancien participant recopie avec l'heure de la recopie).
+- Testé : unit 626 ; e2e `ONLY_MULTI=1` (`multiExportSteps`, nouveau : trois documents partenaires, deux exports sur la même table, croisements,
+  saisie pendant la recopie **contre-éprouvée sans le verrou**, puis cinq navigateurs avec des saisies au hasard, `SEED`, `EDITS`, `GAP`, `SPREAD`),
+  `ONLY_EXCHANGE`, `ONLY_EXCHANGE_FILES` ; montée de version (Échange installé avec l'ancien widget, A puis B passés au nouveau) et 3 000 lignes
+  dans les deux sens (reçues sans renvoi), essais jetables non gardés.
+
+## État précédent : V0.31.5 (14 décembre 2026, le rattachement ne double plus ce qui se lit pareil, et dit les doublons qui restent)
 
 V0.31.5 (Antoine, 14 décembre, côté CIBLE, table existante avec colonne de rattachement : « en ayant deux colonnes et fait un rapprochement certaines fois ça me crée des doublons alors que les valeurs semblent être les mêmes, j'ai vérifié il ne semble pas y avoir d'espace en trop » ; valeurs collées : `ALPhANOV` et `BMC`, ASCII simple, identiques ; puis : la colonne de la SOURCE est « le résultat d'une formule » (`URs_RNSR_Siret.lookupOne(...).Unite if ur else None`, type texte), celle de la CIBLE du texte sans formule, « toutes les autres lignes fonctionnent »).
 **Moteur 5.5.0** (mineure : un champ de plus au résultat de la table, rien n'est écrit autrement ; port, tables, codes (`CODE_FORMAT` 2) et texte des formules inchangés, `formulas-golden` vert ; dit dans `GFS-ETAT.md`).

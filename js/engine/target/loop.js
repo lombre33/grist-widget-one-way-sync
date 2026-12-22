@@ -3,16 +3,15 @@
 // changé, et au moins une fois par minute, chaque journal est déplié, recopié dans ses
 // destinations, puis nettoyé. Le résultat de chaque passage est gardé ici pour l'onglet.
 import {
-  ARCHIVE_COL, DELETE_COL, EXPORT_COL, HUB, KEY_COL, KIND, LIST_COL, RESEND_COL, SCHEMA_COL, SEAL_COL, SYNC_TABLE, TABLE_COL, TYPE_COL, chunk, isBlank, nowS, randomHex, sleep,
+  APPLIED_COL, ARCHIVE_COL, DELETE_COL, EXPORT_COL, HUB, KEY_COL, KIND, LIST_COL, LOT_COL, RESEND_COL, SCHEMA_COL, SEAL_COL, SYNC_TABLE, TABLE_COL, TYPE_COL, chunk, isBlank, isTrue, nowS,
+  randomHex, sleep,
 } from '../logic/common.js';
 import { exportTables, returnExportTables } from '../logic/exports.js';
 import {
   awaitingPartner, currentRows, destColumns, expandRows, hasSchema, isRaw, nextGaps, planPull, planPurge, planUnpack, rowsByTable, sentColumns, touchedTables, unpackActions,
 } from '../logic/journal.js';
-import {
-  copyColumns, destRefs, droppedColumns, exchangeRules, followRenames, manualEdits, planConsolidation, receivedColumns, refusedGaps,
-  restoreActions, rowNumbers,
-} from '../logic/consolidation.js';
+import { copyColumns, destRefs, droppedColumns, exchangeRules, followRenames, keepTimes, manualEdits, planConsolidation, receivedColumns, refusedGaps, restoreActions, rowNumbers, writtenKeys, changedMeanwhile, unchangedGuard } from '../logic/consolidation.js';
+import { WINDOW_S } from '../logic/formulas.js';
 import { resendValue } from '../logic/resend.js';
 import { changeVerdict, nextCompare } from '../logic/rhythm.js';
 import { nextLate, nextTally, tallyDue, tallyGap } from '../logic/tally.js';
@@ -34,7 +33,7 @@ import { attachments, receiveFiles } from './files.js';
 import { styleColumns } from './style.js';
 import { describeColumns } from './describe.js';
 import { layoutColumns } from './layout.js';
-import { readSourceNote, syncRows } from '../source/synchro.js';
+import { ensureSyncTable, readSourceNote, syncRows } from '../source/synchro.js';
 import { stopReturn, wireExchange } from '../exchange.js';
 import { errorText, failure, noteError } from '../errors.js';
 
@@ -76,6 +75,26 @@ const FIX_HOLD_S = 60;
 // `lastVisit` : date de la visite précédente sur ce document (secondes), ou 0.
 // `failure` : le passage de recopie lui-même échoue (hors d'un journal : schéma illisible, Grist injoignable, droits) ; { n (échecs de
 // suite), text, at }. Rien d'autre ne le dit à l'écran : un passage qui échoue laisse chaque carte sur son dernier état (« À jour »).
+// Échange : le lot reconnaît les lignes d'une recopie à leurs clés et à son heure (voir origin, formulas.js). La formule d'une
+// version antérieure du widget n'a que l'heure de la dernière recopie : une seconde recopie dans sa fenêtre (WINDOW_S) ferait
+// repartir les lignes de la première avec l'heure de la recopie, qui l'emporterait sur des modifications plus récentes. Elle
+// attend alors que la fenêtre soit passée, tant que la formule n'est pas à jour (un propriétaire la réécrit à sa recopie).
+const SWAP_SPACING_MS = (WINDOW_S + 1) * 1000;
+let swapWrittenAt = 0;
+let formulasTried = false;
+async function afterSwapWindow() {
+  const left = swapWrittenAt + SWAP_SPACING_MS - Date.now();
+  if (left > 0) await sleep(left);
+}
+const knowsOrigins = schema => (schema.columns(SYNC_TABLE).find(c => c.colId === LOT_COL)?.formula || '').includes('def origin(r):');
+async function spacingNeeded(schema) {
+  if (knowsOrigins(schema)) return false;
+  if (formulasTried || !(await isOwner().catch(() => false))) return true;
+  formulasTried = true;
+  await ensureSyncTable().catch(noteError);
+  return !knowsOrigins(await readSchema());
+}
+
 export const state = { results: new Map(), offers: new Map(), readOnly: false, viewer: false, lastVisit: null, failure: null };
 // Nombre d'échecs de suite à partir duquel l'onglet le dit (un seul : le document qui se recharge, un réseau qui tousse une seconde).
 export const FAILURE_SHOWN = 2;
@@ -420,6 +439,8 @@ async function copyTable(ctx, noted) {
   // Références conservées : la cellule porte le numéro de la ligne d'ici qui a la clé citée.
   const lookups = await linkLookups(links);
   const rows = resolveLinks(resolveRows(tableRows, fileCols.map(([from]) => from), present), links, lookups);
+  // Échange : la destination est lue après l'attente, jamais avant (une modification faite ici pendant elle serait écrasée).
+  if (ctx.spaced && ctx.swap && tableRows.some(r => !isTrue(r[APPLIED_COL]))) await afterSwapWindow();
   const destRows = await fetchRows(entry.dest);
   const plan = planTable(ctx, entry, { rows, destRows, copyCols, waiting });
   // Table qui existait avant la réception, dans une réception qui demande l'accord : rien n'y est écrit avant que la personne ait vu
@@ -431,7 +452,17 @@ async function copyTable(ctx, noted) {
       numbers: rowNumbers(destRows), drift: [], pending: [], gaps: [], files: null, matching: matchingOf(ctx, { journalRows: rows, destRows, copyCols, match: entry.match }), wrote: false };
   }
   const fill = fillWrites(ctx, entry, { tableRows, rows, destRows, fileCols, present, links, lookups, created });
-  const destChanged = await writeTable(ctx, entry, plan, fill);
+  let destChanged;
+  try {
+    destChanged = await writeTable(ctx, entry, plan, fill, destRows);
+  } catch (e) {
+    if (!changedMeanwhile(e)) throw e;
+    // Quelqu'un a écrit ici entre la lecture et l'écriture : rien n'est écrit, le passage suivant relit (voir unchangedGuard).
+    settled.delete(key);
+    lastArrival = Date.now();
+    return { entry, stats: { added: 0, updated: 0, removed: 0 }, copyCols, types, dropped, links, relinkable, formulas, structure, wrote: false,
+      numbers: rowNumbers(destRows), drift: [], pending: [], gaps: [], files: null, matching: null, ...lastRead.get(key) };
+  }
   if (plan.actions.length || destChanged) settled.delete(key);
   else settled.set(key, { signature, at: Date.now(), dest: entry.dest, deps: links.map(s => s.target) });
   const after = destChanged ? await fetchRows(entry.dest) : destRows;
@@ -486,7 +517,7 @@ function unchanged(key, signature) {
 function planTable(ctx, entry, { rows, destRows, copyCols, waiting }) {
   return planConsolidation({
     journalRows: rows, destRows, copyCols, destTable: entry.dest, journalTable: ctx.journal, matchCol: entry.match || '',
-    exchange: ctx.exchange, hub: ctx.hub, rules: ctx.rules, decisions: ctx.decisions, waiting,
+    exchange: ctx.exchange, hub: ctx.hub || ctx.shared.has(entry.dest), rules: ctx.rules, decisions: ctx.decisions, waiting,
     deleteCol: ctx.schema.columns(entry.dest).some(c => c.colId === DELETE_COL),
     now: nowS(), archive: ctx.archive,
   });
@@ -496,11 +527,20 @@ function planTable(ctx, entry, { rows, destRows, copyCols, waiting }) {
 // destination a changé. Échange : la ligne 'echange' de l'export est touchée dans le même lot (voir
 // syncFormulas) : les lignes reçues ne repartent pas vers l'autre document. Un refus corrigé, au
 // contraire, fait repartir la ligne d'ici : à part, puis demandé au lot.
-async function writeTable(ctx, entry, { actions, stats, fix }, fill) {
+async function writeTable(ctx, entry, { actions, stats, fix, touched }, fill, destRows) {
   const written = stats.added + stats.updated + stats.removed > 0;
-  await apply([...(ctx.swap && written ? [['UpdateRecord', SYNC_TABLE, ctx.swap.id, { [RESEND_COL]: randomHex(4) }]] : []), ...actions, ...fill]);
+  const writes = [...actions, ...fill];
+  // La ligne 'echange' dit quelles lignes viennent de cette recopie (voir origin, formulas.js) ; le nombre au hasard la fait
+  // changer même quand les clés sont les mêmes.
+  const swap = ctx.swap && written
+    ? [['UpdateRecord', SYNC_TABLE, ctx.swap.id, { [RESEND_COL]: JSON.stringify({ n: randomHex(4), k: writtenKeys(entry.dest, writes) }) }]] : [];
+  // Les heures des versions reçues s'écrivent en dernier, sinon Grist les remplace par celle de la recopie (voir keepTimes).
+  // Échange : si une saisie est faite ici entre la lecture et cette écriture, rien ne s'écrit (voir unchangedGuard).
+  const guard = ids => (ctx.exchange ? unchangedGuard(entry.dest, destRows, ids) : []);
+  await apply([...guard(touched), ...swap, ...writes, ...keepTimes(entry.dest, writes)]);
+  if (swap.length) swapWrittenAt = Date.now();
   if (fix.actions.length) {
-    await apply(fix.actions);
+    await apply([...guard(fix.touched), ...fix.actions, ...keepTimes(entry.dest, fix.actions)]);
     await askResend(ctx.lots.get(entry.dest), entry.dest, fix.keys);
   }
   return written || fix.actions.length > 0 || fill.length > 0;
@@ -537,9 +577,15 @@ async function copyContext(schema, journal, note, groups) {
   const lots = new Map(rows.filter(r => r[EXPORT_COL] === note.export && r[TYPE_COL] === KIND.lot).map(r => [r[TABLE_COL], r]));
   if (review) await clearFixMarks([...lots.values()]);
   const prefix = `${journal}|`;
+  // Les tables d'ici qu'un autre export en Échange envoie aussi : une ligne cochée Supprime y reste, cochée, pour repartir
+  // vers les participants de l'autre export (comme dans un Échange à plusieurs).
+  const exchanges = new Set(rows.filter(r => r[TYPE_COL] === KIND.swap).map(r => r[EXPORT_COL]));
+  const elsewhere = review ? rows.filter(r => r[TYPE_COL] === KIND.lot && r[EXPORT_COL] !== note.export && exchanges.has(r[EXPORT_COL])) : [];
   return {
     schema, journal, groups, exchange, swap, review, lots, rows, mode: note.mode, archive: Boolean(note.archive) && !exchange, ask: Boolean(note.ask) && !exchange,
     dests: new Map(note.tables.map(tb => [tb.table, tb])),
+    shared: new Set(elsewhere.map(r => r[TABLE_COL])),
+    spaced: Boolean(swap) && await spacingNeeded(schema),
     hub: Boolean(review && swap && swap[SCHEMA_COL] === HUB),
     rules: review ? exchangeRules(readSourceNote(schema).exports.find(e => e.id === note.export)) : null,
     decisions: new Map([...choices].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [Number(k.slice(prefix.length)), v])),

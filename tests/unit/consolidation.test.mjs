@@ -1,7 +1,7 @@
 // Recopie des versions reçues dans les tables de destination (CIBLE).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { changedMeanwhile, keepTimes, unchangedGuard, writtenKeys, SWAP_KEYS_MAX,
   addedColumns, copyColumns, destRefs, droppedColumns, exchangeRules, followRenames, manualEdits, newColumnsMap, planConsolidation, receivedColumns,
   refusedGaps, restoreActions, rowNumbers,
 } from '../../js/engine/logic/consolidation.js';
@@ -126,6 +126,32 @@ test('consolidation : un renvoi des mêmes valeurs ne défait pas une retouche m
     marked([2, 4], ['', 'ajout']),
   ]);
   assert.deepEqual(plan([...journalRows.slice(0, 1), j(2, 'a', 11, { Nom: 'Lille' })], destRows).stats.updated, 1, 'une vraie modification passe');
+});
+
+test('début des clés écrites : pour les lignes dont le lot pose MajLe, rien au-delà de SWAP_KEYS_MAX', () => {
+  const upsert = keys => ['BulkAddOrUpdateRecord', 'Dest', { id_sync: keys }, { MajLe: keys.map(() => 5) }, { on_many: 'all' }];
+  assert.deepEqual(writtenKeys('Dest', [upsert(['aaaaaaaaaa-1', 'bbbbbbbbbb-2']), ['BulkRemoveRecord', 'Dest', [1]]]), ['aaaaaaaaaa', 'bbbbbbbbbb']);
+  assert.equal(writtenKeys('Dest', [upsert(Array.from({ length: SWAP_KEYS_MAX + 1 }, (_, i) => `k${i}`))]), null);
+});
+
+test('verrou de l\'Échange : chaque ligne d\'ici touchée est retrouvée par son numéro et son heure, l\'ajout ne peut qu\'échouer', () => {
+  const destRows = [{ id: 1, MajLe: 20 }, { id: 2, MajLe: null }, { id: 3, MajLe: 30 }];
+  assert.deepEqual(unchangedGuard('Dest', destRows, [2, 1, 2, 99]), [
+    ['BulkAddOrUpdateRecord', 'Dest', { id: [2, 1], MajLe: [null, 20] }, { id: [1000001, 1000001] }, { update: false, add: true, on_many: 'all' }],
+  ]);
+  assert.deepEqual(unchangedGuard('Dest', destRows, []), [], 'des ajouts seuls : rien à garder');
+  assert.deepEqual(unchangedGuard('Dest', [{ id: 1, Nom: 'x' }], [1]), [], 'sans colonne MajLe : pas de verrou');
+  // Ce que rend le plan : les lignes d'ici modifiées, rattachées et effacées.
+  const rows = [{ id: 7, id_sync: 'a', Nom: 'ici', MajLe: 20 }, { id: 8, id_sync: 'e', Nom: 'ici', MajLe: 20 }, { id: 9, id_sync: 'z', Nom: 'ici', MajLe: 20 }];
+  const planned = planConsolidation({ journalRows: [j(1, 'a', 30, { Nom: 'là' }), j(2, 'e', 25, { Supprime: true }), j(3, 'nouveau', 25, { Nom: 'n' })],
+    destRows: rows, copyCols: [['Nom', 'Nom']], destTable: 'Dest', journalTable: 'J', exchange: true });
+  assert.deepEqual([...planned.touched].sort(), [7, 8]);
+});
+
+test('verrou de l\'Échange : son échec se reconnaît au texte de Grist, pas un refus de droits', () => {
+  assert.equal(changedMeanwhile(new Error("[Sandbox] KeyError 'id'")), true);
+  assert.equal(changedMeanwhile(new Error('[Sandbox] ValueError: Row ID too high')), true);
+  assert.equal(changedMeanwhile(new Error('Blocked by table update access rules')), false);
 });
 
 test('Échange : la version la plus récente gagne et écrit MajLe ; les listes des clés sont sans effet', () => {
@@ -399,7 +425,7 @@ test('Échange administré ici : un refus corrigé fait repartir la ligne d\'ici
   ], 'rien n\'est recopié ; le refus est noté pour l\'historique');
   assert.deepEqual(refused.fix.keys, ['a', 'x', 'b']);
   assert.deepEqual(refused.fix.actions, [
-    ['BulkUpdateRecord', 'Dest', [10, 11], { MajLe: [30 + 0.001, 30 + 0.001] }],
+    ['BulkUpdateRecord', 'Dest', [10, 11], { id_sync: ['a', 'b'], MajLe: [30 + 0.001, 30 + 0.001] }],
     ['BulkAddOrUpdateRecord', 'Dest', { id_sync: ['x'] }, { Nom: ['X'], Supprime: [true], MajLe: [30 + 0.001] }, { on_many: 'all' }],
   ]);
   const flagged = ruled('refuser', { rules: { ajout: 'refuser', modif: 'refuser', suppression: 'refuser', refus: 'signaler' } });
@@ -561,4 +587,26 @@ test('Échange : une version à valider qui attend ses fichiers n\'est montrée 
   // Décision d'accepter avant l'arrivée des fichiers : la version attend encore, elle sera écrite ensuite.
   const accepted = planConsolidation({ ...args, decisions: new Map([[1, 'accepter']]), waiting: new Map([[1, files]]) });
   assert.deepEqual([accepted.pending.length, accepted.waiting.length], [0, 1]);
+});
+
+test('heures des versions reçues : réécrites par les deux dernières actions du lot, qui changent bien la valeur', () => {
+  // Grist n'épargne que les lignes dont la dernière action écrit MajLe, et écarte une écriture qui ne change rien :
+  // les heures s'écrivent donc d'un cheveu plus tard puis à leur valeur, ensemble, après les marques du journal.
+  const actions = [
+    ['BulkAddOrUpdateRecord', 'Dest', { id_sync: ['a', 'b'] }, { Nom: ['A', 'B'], MajLe: [30, null] }, { on_many: 'all' }],
+    ['BulkUpdateRecord', 'Dest', [9], { id_sync: ['c'], Nom: ['C'], MajLe: [40] }],
+    ['BulkRemoveRecord', 'Dest', [7]],
+    ['BulkUpdateRecord', 'Journal', [1], { MajLe: [99] }],
+    ['AddVisibleColumn', 'Dest', 'Note', { type: 'Text' }],
+  ];
+  assert.deepEqual(keepTimes('Dest', actions), [
+    ['BulkAddOrUpdateRecord', 'Dest', { id_sync: ['a', 'c'] }, { MajLe: [30.001, 40.001] }, { on_many: 'all', add: false }],
+    ['BulkAddOrUpdateRecord', 'Dest', { id_sync: ['a', 'c'] }, { MajLe: [30, 40] }, { on_many: 'all', add: false }],
+  ]);
+});
+
+test('heures des versions reçues : rien à ajouter quand le lot n\'en pose aucune (recopie à sens unique)', () => {
+  const actions = [['BulkAddOrUpdateRecord', 'Dest', { id_sync: ['a'] }, { Nom: ['A'] }, { on_many: 'all' }]];
+  assert.deepEqual(keepTimes('Dest', actions), []);
+  assert.deepEqual(keepTimes('Dest', []), []);
 });

@@ -670,7 +670,8 @@ envois), avec le rappel qu'une suppression faite par erreur s'annule dans Grist 
 ## Échange, dans les deux sens
 
 Deux documents se tiennent à jour l'un l'autre : une modification faite d'un côté passe de
-l'autre, sans revenir ; quand la même ligne change des deux côtés, **la plus récente l'emporte**.
+l'autre, sans revenir ; quand la même ligne change des deux côtés, **la plus récente l'emporte**,
+pour la ligne entière (pas case par case).
 Il faut un **propriétaire** de chaque côté (chacun envoie par son propre webhook).
 
 1. SOURCE : créer l'export, puis **Ajouter un destinataire** (le premier de l'export), mode
@@ -688,7 +689,7 @@ Il faut un **propriétaire** de chaque côté (chacun envoie par son propre webh
 
 ![Échange côté CIBLE](images/21-echange-cible.png)
 
-Une case `Supprime` est ajoutée aux tables : cochée d'un côté, la ligne disparaît des deux. Une
+Une case `Supprime` est ajoutée aux tables : cochée d'un côté, la ligne disparaît de l'autre et reste, cochée, là où elle a été cochée. Une
 ligne déjà présente dans la CIBLE, sans clé, reste à ce document. Arrêter, d'un côté ou de l'autre,
 arrête les deux sens ; les tables gardent leurs lignes.
 
@@ -706,6 +707,15 @@ journal et n'atteint pas les autres.
 Une ligne cochée `Supprime` par un participant reste chez celui qui administre, cochée, et
 disparaît chez les autres. **Révoquer** ne retire qu'un participant : son journal de retour et sa
 clé sont effacés, et son propre widget arrête son envoi de retour.
+
+### Plusieurs partages en Échange sur la même table
+
+Une même table peut servir à plusieurs exports en Échange, chacun avec ses participants. Le
+document qui administre les relie : ce qu'il reçoit d'un partage repart vers les autres, comme
+entre les participants d'un même export, et il garde alors, cochées, les lignes supprimées.
+Deux exports qui n'envoient pas les mêmes colonnes suivent quand même la règle par ligne : une
+saisie plus ancienne que celle déjà reçue d'un autre partage est ignorée, même si elle porte sur
+une autre colonne.
 
 ### Valider ou refuser les changements des participants
 
