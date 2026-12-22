@@ -430,7 +430,9 @@ mis à jour ; dit dans `GFS-ETAT.md`). Trois pertes, toutes en Échange et toute
   déjà partie (écho tu : les documents divergeaient). `unchangedGuard` met en tête du lot un « ajout ou mise à jour » par `(id, MajLe)` qui ne met
   rien à jour et dont l'ajout ne peut qu'échouer (`id` au-delà de 1 000 000, `KeyError 'id'` en 1.7.23) : une ligne changée ou effacée fait
   échouer **tout** le lot, `copyTable` rend le passage sans écriture (`changedMeanwhile`), sans bandeau d'échec, et le suivant relit. Coût
-  nul sans écriture ; 2 000 lignes gardées : environ 400 ms avec l'écriture.
+  nul sans écriture ; 2 000 lignes gardées : environ 400 ms avec l'écriture. Pas de blocage sans fin : si la **même** garde échoue deux passages de
+  suite sur les mêmes lignes (`blocked`), le second écrit sans elle ; l'écriture d'un refus « corriger » a son propre essai, abandonné sans bruit
+  si la ligne a changé ici (la saisie d'ici, plus récente, l'emporte).
 - **Limites dites** : la règle vaut **par ligne**, pas par cellule (et, entre deux exports de colonnes différentes, une saisie plus ancienne que la
   dernière reçue d'un autre partage est ignorée) ; une ligne vraiment effacée ne se propage pas (seulement `Supprime`) ; la même personne ajoutée
   par deux partenaires fait deux lignes ; un filtre de lignes en Échange n'enlève rien chez le partenaire ; l'horloge d'un poste en retard de

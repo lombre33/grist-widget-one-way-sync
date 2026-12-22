@@ -3161,7 +3161,10 @@ try {
     assert.ok(!(await records(bad.doc, '_grist_ACLRules')).some(r => r.memo === OWNER_MEMO), 'Grist a refusé : aucune règle du widget');
     assert.equal((await records(bad.doc, 'Synchro')).length, 0, 'aucune ligne dans Synchro');
     await openWidgetTab(bad.url, 'Envoyer');
-    await widget().getByText('Les règles d’accès du widget n’ont pas pu être posées').waitFor({ timeout: 60000 });
+    // Grist recharge parfois le widget juste après le clic sur l'onglet (retour à l'accueil) : on reclique.
+    const refused = widget().getByText('Les règles d’accès du widget n’ont pas pu être posées');
+    for (let i = 0; i < 6 && !(await refused.waitFor({ timeout: 10000 }).then(() => true, () => false)); i++) await pickTab(widget(), 'Envoyer');
+    await refused.waitFor({ timeout: 10000 });
     assert.ok((await records(bad.doc, '_grist_ACLRules')).some(r => r.memo === 'Ville cachée'), 'la règle de la personne est intacte : le widget ne touche jamais aux règles d\'autrui');
     // La personne corrige sa règle : l'avis part, les règles du widget sont posées, l'export se crée.
     const mine = (await records(bad.doc, '_grist_ACLRules')).filter(r => r.memo === 'Ville cachée').map(r => r.resource);
