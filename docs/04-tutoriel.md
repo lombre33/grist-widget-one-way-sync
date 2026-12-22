@@ -410,6 +410,12 @@ fait quand un éditeur ouvre la page du widget (même replié), puis tant qu'ell
 toutes les 10 secondes, le widget demande à Grist quelles tables ont changé, et ne relit que
 celles qui ont bougé.
 
+**À plusieurs.** Plusieurs personnes peuvent garder cette page ouverte en même temps (essayé avec
+un propriétaire et dix éditeurs) : un seul poste recopie, les autres le laissent faire et leur carte
+se met à jour un peu après (une minute au plus, ou à la fin d'une série d'envois quand ils se
+suivent sans pause). Si ce poste ferme la page, un autre prend la suite en une minute environ.
+Aucune ligne n'arrive en double.
+
 ![Synchro à jour et historique](images/14-cible-historique.png)
 
 La carte montre le propriétaire des données, chaque table reçue avec sa destination et son dernier

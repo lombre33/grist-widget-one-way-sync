@@ -368,10 +368,20 @@
 //         port écrit pour la 5.7.0 est accepté ; `createRestPort` la donne) : quelques lignes d'une table, ou `null` si l'hôte ne sait pas.
 //         (2) **Coup d'œil** (`glance`, `openVerdict` de `logic/rhythm.js`) : la plus récente ligne ouverte du journal (`Sync_Applique` faux) dit
 //         si un passage est dû ; un journal n'est plus lu en entier tant que rien n'attend cette page, avec ou sans la comparaison de Grist.
+//         Une fois par minute, la page demande aussi les numéros qui suivraient la dernière ligne connue (`idsBeyond`) : rien n'est téléchargé
+//         au repos.
 //         (3) **Un journal lu en entier une seule fois par passage** (relecture des seules lignes nouvelles après le dépliage, marques reportées
 //         sur la copie de la page). (4) **Un seul poste déplie un envoi** (`claimActions` : le lot d'écritures du dépliage bascule d'abord
-//         `Sync_Applique` des lignes brutes qu'il retire ; Grist refuse tout le lot si un autre poste les a retirées). (5) **Le pas laissé à qui
-//         travaille** (`YIELD_MS`) : une page qui a vu un autre poste déplier attend un coup d'œil avant de prendre un envoi. (6) Les propres
+//         `Sync_Applique` des lignes brutes qu'il retire ; Grist refuse tout le lot si un autre poste les a retirées). (5) **Un seul poste
+//         travaille, les autres lui laissent le pas** (`YIELD_MS`, une heure renouvelée) : une page sait qu'un autre poste recopie quand elle
+//         perd la course du dépliage, quand la ligne qu'elle attendait a été traitée sans elle (elle demande si **cette ligne** est encore
+//         ouverte : en flux continu, la plus récente ne dit rien), ou quand son passage trouve des lignes dépliées qu'elle n'a pas écrites
+//         (`otherWorks`, `yieldStep` : celle qui ne dépliait pas se retire sans rien déplier ; celle qui dépliait se retire au second croisement
+//         de suite). Elle prend la suite si une ligne reçue reste ouverte une minute (`TAKEOVER_MS`), ou une version dépliée et pas recopiée
+//         quinze secondes (`WAIT_MS`), et ne laisse alors plus le pas ; un passage demandé par la personne fait toujours le travail. Son écran
+//         attend l'accalmie (`calmRefresh`). Une recopie croisée avec le ménage d'un autre poste n'est pas une erreur (`OVERTAKEN`). Réception
+//         en lecture seule : la page d'un propriétaire ne laisse le pas à personne, celle d'un éditeur lui laisse toujours une minute
+//         (`looks.seats`). (6) Les propres
 //         écritures d'une page ne lui valent plus un passage de plus (`applyCount` du port du moteur, compté par `apply`). `noteTable` signale
 //         aussi un historique montré qui change (`historyShape`), pour l'écran d'une page qui n'a pas fait le travail. Diagnostic : `looking()`
 //         et le texte `diag.recv.look`. Rien n'est écrit autrement dans les documents hors la bascule de `Sync_Applique` d'une ligne brute

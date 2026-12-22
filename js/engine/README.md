@@ -374,8 +374,10 @@ deux pages pouvaient déplier le même envoi (versions en double, deux fois plus
 - **Coup d'œil** (`glance`, `openVerdict` de `logic/rhythm.js`, avec `pickRows` du port) : la plus récente ligne **ouverte** du journal
   (`Sync_Applique` faux : envoi pas encore déplié, ou version pas encore recopiée), une requête de quelques octets quand rien n'attend. Une ligne
   ouverte inconnue de la page vaut un passage ; rien de neuf, pas de lecture. Toutes les 10 s tant que des lignes arrivent, puis toutes les 30 s
-  (`LOOK_IDLE_MS`) ; une fois par minute, le coup d'œil lit aussi la dernière ligne du journal (ce qu'un autre poste a déjà recopié). Trois coups d'œil
-  sans réponse de suite : la page reprend dix minutes le rythme d'avant (`LOOK_OFF_MS`). Sans `pickRows` dans le port : le rythme d'avant, toujours.
+  (`LOOK_IDLE_MS`) ; une fois par minute, le coup d'œil demande aussi les numéros de ligne qui suivraient la dernière que la page connaît
+  (`idsBeyond`, cent numéros : rien ne revient tant que le journal n'a pas grandi, donc rien n'est téléchargé au repos ; c'est ce qu'un autre poste
+  a déjà recopié). Trois coups d'œil sans réponse de suite : la page reprend dix minutes le rythme d'avant (`LOOK_OFF_MS`). Sans `pickRows` dans le
+  port : le rythme d'avant, toujours.
 - **Avec la comparaison de Grist** (`docChanges`, propriétaires) : les propres écritures de la page ne valent plus un passage de plus
   (`applyCount`, `watch.own`), et un journal changé (un envoi arrivé, ou le travail d'un autre poste) se vérifie par un coup d'œil avant
   toute lecture ; une destination retouchée à la main est relue tout de suite, comme avant.
@@ -385,16 +387,40 @@ deux pages pouvaient déplier le même envoi (versions en double, deux fois plus
   chaque ligne brute qu'il va retirer ; si un autre poste les a retirées, Grist refuse **tout** le lot (une écriture qui change une ligne disparue) et
   la page ne déplie rien (`RACED`). Vérifié dans Grist 1.7.23 ; un Grist qui ne refuserait pas ramènerait au comportement d'avant (versions en double,
   sans perte : la recopie est sans effet la seconde fois).
-- **Le pas laissé à qui travaille** (`YIELD_MS`, dix minutes renouvelées) : une page qui a perdu cette course, ou qui a vu une ligne attendue traitée par
-  un autre poste, attend un coup d'œil (10 s) avant de prendre un envoi qui vient d'arriver. Si l'autre poste est parti, elle le prend au coup d'œil
-  suivant, puis redevient celle qui travaille. Une page qui déplie perd ce retrait.
-- **Écran** : une page qui n'a pas fait le travail relit pour son affichage au plus une fois par minute (`scheduleRefresh`) ; `noteTable` signale un
-  changement quand l'historique montré change (`historyShape`), pour que l'hôte redessine.
+- **Un seul poste travaille, les autres lui laissent le pas** (`YIELD_MS`, une heure renouvelée à chaque preuve ; `looks.yields`). Une page sait
+  qu'un autre poste recopie quand (a) elle perd la course du dépliage (`RACED`), (b) la ligne ouverte qu'elle attendait a été traitée sans elle
+  (le coup d'œil demande si **cette ligne-là** est encore ouverte, par son numéro : dans un flux continu il y a toujours une ligne plus récente,
+  la plus récente ne dit donc rien), (c) son passage, après avoir lu le journal, y trouve des lignes dépliées plus récentes que tout ce que son
+  passage précédent a laissé (`otherWorks`, au sceau juste quand il y a une clé : une ligne posée par la clé du formulaire ne passe pas pour le travail
+  d'un poste). Dans le cas (c), `yieldStep` décide : la page qui ne dépliait pas se retire aussitôt, **sans rien déplier** ; celle qui dépliait
+  continue, et se retire si elle revoit le travail de l'autre deux passages de suite (`YIELD_STRIKES`). Sans cela, deux postes qui prenaient chacun
+  les envois arrivés depuis le passage de l'autre ne se croisaient jamais et lisaient tous deux le journal à chaque coup d'œil (mesuré : 37 Mo par
+  invité en 90 s de flux).
+- **Reprise** (`openVerdict`, `TAKEOVER_MS` 60 s, `WAIT_MS` 15 s) : une page qui laisse le pas attend une **ligne reçue** une minute, comptée
+  depuis qu'elle l'a vue ; encore ouverte passé ce délai (l'autre poste est parti ou caché), elle prend la suite. Une **version** dépliée par un autre
+  poste et pas recopiée n'attend que quinze secondes, pour toute page : l'autre poste est au milieu de son passage, ou il n'a pas le droit d'écrire
+  dans la table (un éditeur à qui une règle cache une colonne déplie mais ne recopie pas). Le passage d'une reprise ne laisse le pas à personne
+  (`looks.forced`) et la page ne compte plus sur l'autre poste (`looks.yields` effacé) ; de même tout passage que la personne demande
+  (`consolidateAll({ reread: true })` : « Synchroniser », retour sur la page, décision). Une page qui déplie redevient celle qui travaille.
+- **Recopie croisée** (`OVERTAKEN`, `marksGone`) : si un autre poste a recopié les mêmes versions et fait le ménage pendant le passage, Grist refuse
+  le lot (il marque une ligne disparue) : ce n'est pas une erreur, rien n'est écrit, la carte ne change pas, le passage suivant relit.
+- **Réception en lecture seule** (`looks.seats`) : seul un propriétaire y recopie. Sa page ne laisse le pas à personne ; celle d'un éditeur laisse
+  toujours une minute à une ligne reçue avant de la déplier (pour que sa carte dise ce qui attend, si aucun propriétaire n'a la page ouverte).
+- **Écran** : une page qui n'a pas fait le travail relit pour son affichage au plus une fois par minute (`scheduleRefresh`), et **pas tant qu'elle
+  laisse une ligne à un autre poste** (`calmRefresh` : deux coups d'œil de suite sans ligne laissée) : pendant un flux continu, sa carte attend
+  l'accalmie (ou le passage des cinq minutes) ; `looks.behind` : un passage qui s'est retiré demande ce rafraîchissement. `noteTable` signale un changement quand l'historique montré change (`historyShape`), pour
+  que l'hôte redessine.
 
-**Limites** : une réception par lien public garde le rythme d'avant ; une retouche à la main faite au même moment qu'une écriture d'un autre poste dans
-le journal est vue au passage d'affichage (une minute au plus) ; un changement qui ne touche que la note d'un journal (options) est vu par les autres
-postes au passage des cinq minutes ; le coup d'œil sur un envoi qui attend rend cette ligne entière (250 ko au plus) ; une requête par journal et par
-coup d'œil. Pour un hôte : rien à faire si son port vient de `createRestPort` ; `comparing()` et `looking()` (diagnostic) disent ce qui est en service.
+**Limites** : le poste qui travaille lit encore le journal en entier à chaque passage (un passage par coup d'œil tant que des envois arrivent) ; une
+page qui ne travaille pas le lit une fois par salve de changements, pour son écran (une fois par minute au plus), et sa carte ne suit pas pendant un
+flux sans pause ; quand le poste qui travaillait est parti, le premier envoi suivant attend une minute, une fois ; après une heure sans aucune
+preuve d'un autre poste, le premier envoi peut être lu par plusieurs pages ; le poste qui travaille est celui qui a déplié le premier, pas
+forcément celui d'un propriétaire (hors réception en lecture seule) ; une réception sans clé de signature ne distingue pas une ligne
+posée par la clé du formulaire du travail d'un poste (le détenteur de la clé peut retarder la recopie d'une minute, pas l'empêcher) ; plus de cent
+lignes ajoutées puis toutes retirées par un autre poste entre deux coups d'œil : l'écran ne suit qu'au passage des cinq minutes. Une réception par
+lien public garde le rythme d'avant ; une retouche à la main faite au même moment qu'une écriture d'un autre poste dans le journal est vue au passage
+d'affichage (une minute au plus) ; un changement qui ne touche que la note d'un journal (options) est vu par les autres postes au passage des cinq
+minutes ; le coup d'œil sur un envoi qui attend rend cette ligne entière (250 ko au plus) ; une à trois requêtes par journal et par coup d'œil. Pour un hôte : rien à faire si son port vient de `createRestPort` ; `comparing()` et `looking()` (diagnostic) disent ce qui est en service.
 Essais : `tests/unit/engine-looks.test.mjs` (page qui ne peut pas comparer), `engine-looks-compare.test.mjs` (page qui compare), et le scénario
 `plusieursPersonnes` de `tests/e2e/charge.mjs` (un propriétaire et N invités sur une même CIBLE, octets lus et actions de l'historique).
 

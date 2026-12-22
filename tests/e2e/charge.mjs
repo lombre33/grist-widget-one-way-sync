@@ -76,15 +76,19 @@ async function sourceCard(p, label, { wait = 4000, size = 1200 } = {}) {
 }
 
 // Ce que Grist envoie à la page d'une vue : octets des trames de son WebSocket (les lectures de tables de l'API des widgets y
-// passent) et des réponses REST du document ; `reads` : trames de plus de 100 ko (une table lue en entier, journal ou destination).
+// passent) et des réponses REST du document ; `reads` : trames de plus de 100 ko (une table lue en entier, journal ou destination),
+// `big` : leur taille, dans l'ordre (ce qui dit quelle table : le journal et la destination n'ont pas le même poids).
 async function meter(view, who) {
-  const m = { who, ws: 0, rest: 0, requests: 0, reads: 0 };
+  const m = { who, ws: 0, rest: 0, requests: 0, reads: 0, big: [] };
   const cdp = await view.page.context().newCDPSession(view.page);
   await cdp.send('Network.enable');
   cdp.on('Network.webSocketFrameReceived', (e) => {
     const size = e.response.payloadData.length;
     m.ws += size;
-    if (size > 100000) m.reads++;
+    if (size > 100000) {
+      m.reads++;
+      m.big.push(size);
+    }
   });
   view.page.on('response', async (r) => {
     if (!r.url().includes('/api/docs/')) return;
@@ -96,12 +100,17 @@ async function meter(view, who) {
 const mega = bytes => (bytes / 1e6).toFixed(2);
 // Ce que les pages ont reçu entre deux relevés (`before`, `after` : copies des compteurs), le propriétaire puis les invités.
 function meterReport(before, after) {
-  const gained = after.map((m, i) => ({ who: m.who, bytes: m.ws + m.rest - before[i].ws - before[i].rest, reads: m.reads - before[i].reads, requests: m.requests - before[i].requests }));
+  const gained = after.map((m, i) => ({
+    who: m.who, bytes: m.ws + m.rest - before[i].ws - before[i].rest, reads: m.reads - before[i].reads, requests: m.requests - before[i].requests,
+    big: m.big.slice(before[i].big.length).map(mega).join(' '),
+  }));
   const [owner, ...guests] = gained;
   const sum = key => guests.reduce((total, g) => total + g[key], 0);
+  const busiest = guests.reduce((most, g) => (!most || g.bytes > most.bytes ? g : most), null);
   const line = `propriétaire ${mega(owner.bytes)} Mo, ${owner.reads} tables lues en entier, ${owner.requests} requêtes`
     + (guests.length ? ` ; ${guests.length} invités : ${mega(sum('bytes') / guests.length)} Mo en moyenne (${mega(Math.max(...guests.map(g => g.bytes)))} au plus), ${sum('reads')} tables lues en entier à eux tous, ${sum('requests')} requêtes` : '');
-  return { line, bytes: owner.bytes + sum('bytes') };
+  const detail = `lectures du propriétaire (Mo) : ${owner.big || 'aucune'}${busiest ? ` ; de l'invité le plus chargé (${busiest.who}) : ${busiest.big || 'aucune'} ; par invité : ${guests.map(g => g.reads).join(' ')}` : ''}`;
+  return { line, detail, bytes: owner.bytes + sum('bytes') };
 }
 
 const scenarios = {
@@ -650,11 +659,19 @@ const scenarios = {
       await view.openTab(p.dst.url, 'Recevoir');
     }
     log(`${users} invités connectés, page du widget ouverte chez chacun`);
-    const snap = () => meters.map(m => ({ ...m }));
+    const snap = () => meters.map(m => ({ ...m, big: [...m.big] }));
     const actionNum = async () => Math.max(...(await api('GET', `/docs/${p.dst.doc}/states`)).states.map(state => state.n));
     const screensInError = async () => {
       const texts = await Promise.all(views.map(({ view }) => view.text()));
-      return texts.filter(text => /Erreur|échoue|n’a pas abouti/.test(text)).map(text => text.slice(0, 300));
+      return texts.map((text, n) => [n, text]).filter(([, text]) => /Erreur|échoue|n’a pas abouti/.test(text))
+        .map(([n, text]) => `${n ? `invité ${n}` : 'propriétaire'} : ${text.replace(/\s+/g, ' ').slice(0, 1500)}`);
+    };
+    // Une carte en erreur est dite au moment où elle est vue : une erreur passagère pendant le flux ne se lirait plus à la fin.
+    const noteErrors = async () => {
+      for (const text of await screensInError()) {
+        if (!errors.has(text)) log(`ÉCRAN EN ERREUR : ${text}`);
+        errors.add(text);
+      }
     };
 
     // Au repos : après l'ouverture (un passage par page), plus rien n'arrive.
@@ -675,6 +692,7 @@ const scenarios = {
     await sleep(75000);
     const one = meterReport(before, snap());
     log(`UNE CELLULE MODIFIÉE (75 s après) : ${one.line} ; ${await actionNum() - actions} actions dans l'historique de la CIBLE`);
+    log(`  ${one.detail}`);
 
     // Flux : toutes les 1,5 s, cinq lignes modifiées ; tous les quatre pas, trois lignes ajoutées ; tous les six pas, une supprimée.
     before = snap();
@@ -694,7 +712,7 @@ const scenarios = {
       }
       if (step % 6 === 0 && picked[5]) batch.push(['RemoveRecord', 'Contacts', picked[5].id]);
       await applyActions(p.src.doc, batch);
-      if (step % 10 === 0) for (const text of await screensInError()) errors.add(text);
+      if (step % 5 === 0) await noteErrors();
       await sleep(1500);
     }
     log(`flux arrêté après ${step} pas`);
@@ -722,8 +740,8 @@ const scenarios = {
     await sleep(75000);
     const flow = meterReport(before, snap());
     log(`FLUX de ${seconds} s (${step} envois, 75 s après) : ${flow.line} ; ${await actionNum() - actions} actions dans l'historique de la CIBLE`);
-    for (const text of await screensInError()) errors.add(text);
-    for (const text of errors) log(`ÉCRAN EN ERREUR : ${text}`);
+    log(`  ${flow.detail}`);
+    await noteErrors();
     assert.ok(settled(last), `la CIBLE n'a pas rejoint la SOURCE : ${JSON.stringify(last)}`);
     assert.equal(errors.size, 0, 'aucun écran en erreur');
     // Au repos, aucune page ne relit le journal (un passage toutes les cinq minutes au plus) ; avant, chaque invité le relisait à

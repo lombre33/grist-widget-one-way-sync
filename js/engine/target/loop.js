@@ -15,7 +15,7 @@ import {
 import { copyColumns, destRefs, droppedColumns, exchangeRules, followRenames, keepTimes, manualEdits, planConsolidation, receivedColumns, refusedGaps, restoreActions, rowNumbers, writtenKeys, changedMeanwhile, unchangedGuard } from '../logic/consolidation.js';
 import { WINDOW_S } from '../logic/formulas.js';
 import { resendValue } from '../logic/resend.js';
-import { addedIds, changeVerdict, journalMarks, markedRows, nextCompare, openVerdict, removedIds, rowMark } from '../logic/rhythm.js';
+import { addedIds, changeVerdict, idsBeyond, journalMarks, markedRows, nextCompare, openVerdict, removedIds, rowMark, updatedIds, yieldStep } from '../logic/rhythm.js';
 import { nextLate, nextTally, tallyDue, tallyGap } from '../logic/tally.js';
 import { citedFiles, fillActions, resolveRows, short, waitingVersions } from '../logic/files.js';
 import { decideLinks, fillLinks, linkActions, planLinks, resolveLinks, targetRows, textFill, unlinkActions } from '../logic/links.js';
@@ -52,8 +52,11 @@ const LOOK_IDLE_MS = 30000;
 const LOOK_TRIES = 3;
 const LOOK_OFF_MS = 600000;
 // Plusieurs pages ouvertes sur le même document : une seule déplie chaque envoi (voir writeUnpacked). Celle qui voit un autre poste
-// faire ce travail lui laisse le pas pendant YIELD_MS : elle attend un coup d'œil avant de prendre une ligne reçue (voir openVerdict).
-const YIELD_MS = 600000;
+// faire ce travail lui laisse le pas pendant YIELD_MS, renouvelé chaque fois qu'elle le revoit faire : elle ne prend une ligne reçue
+// que si l'autre poste ne l'a pas prise (voir openVerdict, TAKEOVER_MS), et son écran ne se met à jour qu'à l'accalmie. Laisser le
+// pas à un poste parti ne coûte qu'une attente de TAKEOVER_MS, une fois : d'où une heure, pour qu'un changement isolé après un long
+// calme ne fasse pas relire le journal à tous les postes.
+const YIELD_MS = 3600000;
 // Lignes relues par leur numéro après un dépliage, au plus (au-delà, le journal est relu en entier) : la demande tient dans l'adresse.
 const PICK_MAX = 200;
 // Décision prise pendant un passage : le suivant est relancé dès que celui-ci finit.
@@ -135,8 +138,21 @@ export const comparing = () => watch.compare; // pour le diagnostic
 // qu'un autre poste est en train de recopier (`waited`), un passage dû au coup d'œil suivant (`again` : le dernier n'a pas tout fini),
 // l'heure du prochain passage qui ne sert qu'à mettre l'écran à jour (`refreshAt`, 0 : aucun), celles des derniers coups d'œil sans
 // la comparaison de Grist (`at`, et `deepAt` pour celui qui regarde aussi la dernière ligne), et les coups d'œil restés sans réponse.
+// `waited` : journal -> { mark, id, since }, la ligne ouverte que cette page laisse à un autre poste, et depuis quand.
 // `yields` : les journaux qu'un autre poste recopie (journal -> heure jusqu'à laquelle cette page lui laisse le pas).
-const looks = { known: new Map(), waited: new Map(), yields: new Map(), again: false, refreshAt: 0, at: 0, deepAt: 0, fails: 0, offUntil: 0 };
+// `roles` : journal -> { held, strikes } : cette page y a déplié et n'a laissé le pas à personne depuis (`held`), et combien de
+// passages de suite elle y a vu le travail d'un autre poste (voir yieldStep). `forced` : les journaux dont le prochain passage
+// reprend une ligne qu'aucun poste n'a prise ; `forcedAll` : le passage en cours a été demandé par la personne (voir
+// consolidateAll). `behind` : un passage a laissé un journal à un autre poste sans mettre sa carte à jour : l'écran est à refaire.
+// `calm` : coups d'œil de suite sans ligne laissée à un autre poste ; l'écran d'une page qui ne travaille pas n'est refait qu'au
+// second (une accalmie : refaire l'écran pendant que l'autre poste recopie, c'est écrire en même temps que lui).
+// `seats` : réception en lecture seule (voir lockAclRules), où seul un propriétaire recopie : sa page ne laisse le pas à personne
+// ('front'), celle d'un autre lui laisse toujours une ligne reçue le temps de TAKEOVER_MS ('back').
+const looks = {
+  known: new Map(), waited: new Map(), yields: new Map(), roles: new Map(), forced: new Set(), forcedAll: false, behind: false,
+  calm: 0, seats: new Map(), again: false, refreshAt: 0, at: 0, deepAt: 0, fails: 0, offUntil: 0,
+};
+const patientFor = (journal, now) => looks.seats.get(journal) !== 'front' && (looks.seats.get(journal) === 'back' || now < (looks.yields.get(journal) || 0));
 export const looking = () => looks.fails === 0 && Date.now() >= looks.offUntil; // pour le diagnostic : le coup d'œil sur les journaux répond
 let onChange = async () => {}; // l'onglet, redessiné quand un passage a changé quelque chose
 const inflow = new Map(); // journal -> { ids, at } : lignes reçues vues au passage précédent
@@ -206,22 +222,33 @@ async function due() {
 }
 
 // Coup d'œil sur un journal (voir openVerdict, rhythm.js) : la plus récente de ses lignes ouvertes, une seule ligne demandée à Grist.
-// `deep` : quand rien n'a changé parmi elles, la dernière ligne du journal est regardée aussi : un autre poste a pu tout déplier et
-// recopier depuis le dernier passage de cette page, dont l'écran est alors en retard ('changed'). 'mute' : Grist n'a pas répondu, ou
-// le port ne sait pas lire quelques lignes.
+// Si cette page laissait une ligne à un autre poste et qu'elle n'est plus la plus récente, une seconde demande dit si elle est encore
+// ouverte : traitée, l'autre poste travaille, le pas lui est laissé (voir YIELD_MS) ; encore là après le délai, cette page s'en charge
+// (`forced` : son passage ne laisse alors le pas à personne). `deep` : quand rien n'a changé parmi les lignes ouvertes, la page demande
+// aussi les lignes qui suivraient la dernière qu'elle connaît (voir idsBeyond) : un autre poste a pu tout déplier et recopier depuis
+// son dernier passage, et son écran est alors en retard ('changed'). 'mute' : Grist n'a pas répondu, ou le port ne sait pas lire
+// quelques lignes.
 async function glance(journal, deep) {
   const open = await pickRows(journal, { filter: { [APPLIED_COL]: [false] }, sort: '-id', limit: 1 });
   if (!open) return 'mute';
   const known = looks.known.get(journal);
-  const waited = looks.waited.get(journal);
-  // La ligne que cette page attendait n'est plus la plus récente des lignes ouvertes : un autre poste l'a traitée, il travaille.
-  if (waited && waited !== rowMark(open[0] || null)) looks.yields.set(journal, Date.now() + YIELD_MS);
-  const verdict = openVerdict(known, open[0] || null, waited, Date.now() < (looks.yields.get(journal) || 0));
-  if (verdict === 'wait') looks.waited.set(journal, rowMark(open[0]));
+  const newest = open[0] || null;
+  const now = Date.now();
+  let waited = looks.waited.get(journal) || null;
+  if (waited && waited.mark !== rowMark(newest)) {
+    const still = newest ? await pickRows(journal, { filter: { id: [waited.id], [APPLIED_COL]: [false] }, limit: 1 }) : [];
+    if (!still) return 'mute';
+    if (!still.some(row => rowMark(row) === waited.mark)) waited = null;
+  }
+  // La ligne que cette page attendait n'est plus ouverte : un autre poste l'a traitée, il travaille.
+  if (looks.waited.has(journal) && !waited) looks.yields.set(journal, now + YIELD_MS);
+  const verdict = openVerdict(known, newest, { waited, patient: patientFor(journal, now), now });
+  if (verdict === 'wait') looks.waited.set(journal, waited || { mark: rowMark(newest), id: newest.id, since: now, raw: isRaw(newest) });
   else looks.waited.delete(journal);
+  if (verdict === 'work' && waited) looks.forced.add(journal);
   if (verdict !== 'same' || !deep) return verdict;
-  const top = await pickRows(journal, { sort: '-id', limit: 1 });
-  return top && rowMark(top[0] || null) !== known.top ? 'changed' : 'same';
+  const beyond = await pickRows(journal, { filter: { id: idsBeyond(known.topId) }, limit: 1 });
+  return beyond && beyond.length ? 'changed' : 'same';
 }
 
 // Passage qui ne sert qu'à mettre l'écran à jour (un autre poste a recopié) : rien ne presse, et jamais plus d'un par minute.
@@ -235,11 +262,19 @@ const refreshDue = now => looks.refreshAt > 0 && now >= looks.refreshAt;
 // changé : un coup d'œil dit si une ligne attend cette page ; si c'est le travail d'un autre poste, l'écran suit plus tard.
 async function afterCompare(touched, mine, now) {
   const journals = watch.journals.filter(journal => touched.includes(journal) || looks.waited.has(journal));
-  if (!journals.length) return (!mine && touched.length > 0) || refreshDue(now);
+  if (looks.behind) scheduleRefresh(now);
+  if (!journals.length) return (!mine && touched.length > 0) || calmRefresh([], now);
   const verdicts = await Promise.all(journals.map(journal => glance(journal, true)));
   if (verdicts.some(v => v === 'work' || v === 'mute')) return true;
   if (!mine || verdicts.includes('changed')) scheduleRefresh(now);
-  return refreshDue(now);
+  return calmRefresh(verdicts, now);
+}
+
+// L'écran est-il à refaire maintenant ? Pas tant qu'une ligne est laissée à un autre poste : il travaille, et un passage de cette
+// page écrirait en même temps que lui. L'écran attend l'accalmie : deux coups d'œil de suite sans ligne laissée.
+function calmRefresh(verdicts, now) {
+  looks.calm = verdicts.includes('wait') ? 0 : looks.calm + 1;
+  return looks.calm >= 2 && refreshDue(now);
 }
 
 // Sans la comparaison de Grist : un coup d'œil sur chaque journal. Tant qu'il n'a pas de réponse, la page garde le rythme d'avant
@@ -247,7 +282,7 @@ async function afterCompare(touched, mine, now) {
 async function withoutCompare(steady, now) {
   if (now < looks.offUntil || !watch.journals.length) return steady;
   const recent = now - lastArrival <= IDLE_MS;
-  if (!recent && !looks.waited.size && now - looks.at < LOOK_IDLE_MS) return refreshDue(now);
+  if (!recent && !looks.waited.size && now - looks.at < LOOK_IDLE_MS) return looks.calm >= 2 && refreshDue(now);
   looks.at = now;
   const deep = now - looks.deepAt >= IDLE_MS;
   if (deep) looks.deepAt = now;
@@ -259,8 +294,8 @@ async function withoutCompare(steady, now) {
   }
   looks.fails = 0;
   if (verdicts.includes('work')) return true;
-  if (verdicts.includes('changed')) scheduleRefresh(now);
-  return refreshDue(now);
+  if (looks.behind || verdicts.includes('changed')) scheduleRefresh(now);
+  return calmRefresh(verdicts, now);
 }
 
 // Date de la visite précédente, retenue par navigateur et par document : la seule chose que le
@@ -276,7 +311,7 @@ async function readLastVisit() {
 export function forgetJournal(journal) {
   for (const key of [...state.results.keys()]) if (key === journal || key.startsWith(`${journal}|`)) state.results.delete(key);
   for (const map of [settled, lastRead, blocked]) for (const key of [...map.keys()]) if (key.startsWith(`${journal}|`)) map.delete(key);
-  for (const map of [looks.known, looks.waited, looks.yields]) map.delete(journal);
+  for (const map of [looks.known, looks.waited, looks.yields, looks.roles, looks.forced]) map.delete(journal);
   state.offers.delete(journal);
 }
 
@@ -360,6 +395,7 @@ async function unpack(journal, { key, seal, note: known }) {
   const { bad, bare, sure, signed } = key && raw.length ? await checkSigned(raw, key, note.export, { grace: graceOpen(note, nowS()) }) : {};
   if (signed && ['pending', 'expired'].includes(renfState(note, nowS()))) note = await updateJournalNote(journal, n => finishRenf(n, nowS()));
   const plan = planUnpack(rows, journal, { exportId: note.mode === 'public' ? null : note.export, max: RAW_BATCH, now: nowS(), bad, bare, sure });
+  if (await otherWorks(journal, note, rows, seal) && plan.removed.length) throw RACED;
   if (plan.actions.length) {
     lastArrival = Date.now();
     rows = await writeUnpacked(journal, rows, plan, seal ? await sealRows(plan.added, note.export, seal) : plan.added);
@@ -388,8 +424,41 @@ async function plainly(work) {
   }
 }
 
-// Un autre poste a déplié ces lignes le premier (voir claimActions) : ce passage laisse ce journal, il y revient au coup d'œil suivant.
+// Un autre poste a déplié ces lignes le premier (voir claimActions), ou déplie ce journal (voir otherWorks) : ce passage laisse ce
+// journal, il y revient au coup d'œil suivant.
 const RACED = Symbol('raced');
+
+// Un autre poste a recopié des versions que ce passage allait marquer, et fait le ménage (voir planPurge) : Grist refuse tout le lot
+// (une écriture qui change une ligne disparue). Ce n'est pas une panne : le travail est fait.
+const OVERTAKEN = Symbol('overtaken');
+async function marksGone(journal, actions) {
+  const ids = updatedIds(actions, journal);
+  return ids.length > 0 && takenByOther(journal, ids).catch(() => false);
+}
+
+const roleOf = (journal) => {
+  if (!looks.roles.has(journal)) looks.roles.set(journal, { held: false, strikes: 0 });
+  return looks.roles.get(journal);
+};
+
+// Un autre poste déplie-t-il ce journal ? Oui si le journal porte des lignes dépliées plus récentes que tout ce que le passage
+// précédent de cette page a laissé (elle ne les a donc pas écrites), au sceau juste quand il y a une clé : une ligne posée par la clé
+// du formulaire ne passe pas pour le travail d'un poste. Vrai : cette page lui laisse le pas (voir yieldStep), et le passage ne
+// déplie rien. Un passage demandé par la personne, ou qui reprend une ligne que personne n'a prise, ne laisse le pas à personne.
+async function otherWorks(journal, note, rows, seal) {
+  const known = looks.known.get(journal);
+  const taken = looks.forced.delete(journal);
+  // Reprise d'une ligne que personne n'a traitée dans les temps : cette page ne compte plus sur un autre poste.
+  if (taken) looks.yields.delete(journal);
+  const forced = looks.forcedAll || taken || looks.seats.get(journal) === 'front';
+  const beyond = known ? rows.filter(row => !isRaw(row) && row.id > known.topId) : [];
+  const foreign = beyond.length > 0 && (await trusted(journal, note, beyond, seal)).rows.length > 0;
+  const role = roleOf(journal);
+  const { yields, strikes } = yieldStep({ foreign, held: role.held, strikes: role.strikes, forced });
+  role.strikes = strikes;
+  if (yields) looks.yields.set(journal, Date.now() + YIELD_MS);
+  return yields;
+}
 
 // Écrit le dépliage (`added` : les lignes dépliées, scellées s'il y a une clé) et rend les lignes du journal après lui, sans le
 // relire en entier quand Grist dit les numéros des lignes ajoutées : celles lues en commençant, moins les lignes reçues effacées,
@@ -404,7 +473,11 @@ async function writeUnpacked(journal, rows, plan, added) {
     if (await takenByOther(journal, plan.removed)) throw RACED;
     throw e;
   }
-  if (plan.removed.length) looks.yields.delete(journal); // cette page a déplié : c'est elle qui travaille
+  if (plan.removed.length) {
+    // Cette page a déplié : c'est elle qui travaille.
+    looks.yields.delete(journal);
+    roleOf(journal).held = true;
+  }
   const gone = new Set(plan.removed);
   const kept = rows.filter(r => !gone.has(r.id));
   const ids = addedIds(actions, result);
@@ -599,7 +672,7 @@ async function copyTable(ctx, noted) {
     destChanged = await writeTable(ctx, entry, plan, fill, blocked.get(key) === held ? [] : destRows);
     blocked.delete(key);
   } catch (e) {
-    if (!changedMeanwhile(e)) throw e;
+    if (!changedMeanwhile(e)) throw (await marksGone(ctx.journal, plan.actions)) ? OVERTAKEN : e;
     // Quelqu'un a écrit ici entre la lecture et l'écriture : rien n'est écrit, le passage suivant relit (voir unchangedGuard).
     blocked.set(key, held);
     settled.delete(key);
@@ -902,6 +975,8 @@ async function consolidate(schema, { journal, note: noteBefore }, owner) {
   if (unpacked.left || applyCount() - writesBefore > plainWrites) looks.again = true;
   const purged = new Set(removedIds(purge, journal));
   looks.known.set(journal, journalMarks(after.filter(r => !purged.has(r.id)), unpacked.firstRaw));
+  // Tout ce qui est ouvert est maintenant connu de cette page : elle n'attend plus aucune ligne d'un autre poste.
+  looks.waited.delete(journal);
   const afterGroups = rowsByTable(expandRows(after));
   return {
     rows: after.length, note, tables: tables.map(tb => tableResult(tb, afterGroups, Math.max(state.lastVisit || 0, note.histo || 0))),
@@ -947,7 +1022,7 @@ async function passAll() {
   let changed = false;
   lastPass = Date.now();
   const writesBefore = applyCount();
-  Object.assign(looks, { again: false, refreshAt: 0 });
+  Object.assign(looks, { again: false, refreshAt: 0, behind: false });
   choices = new Map(decided);
   let schema = await readSchema();
   let upgraded = false;
@@ -960,6 +1035,7 @@ async function passAll() {
   watch.pull = receivedJournals(schema).some(r => r.note.mode === 'public');
   watch.journals = receivedJournals(schema).filter(r => !awaitingPartner(r.note)).map(r => r.journal);
   const owner = await isOwner().catch(() => false);
+  looks.seats = new Map(receivedJournals(schema).filter(r => r.note.verrou).map(r => [r.journal, owner ? 'front' : 'back']));
   for (const received of receivedJournals(schema).filter(r => !awaitingPartner(r.note))) {
     const { journal } = received;
     const before = state.results.get(journal);
@@ -974,6 +1050,14 @@ async function passAll() {
         // Un autre poste déplie ce journal : il le recopie aussi. Cette page lui laisse le pas (voir YIELD_MS) et sa carte ne change
         // pas ; le coup d'œil suivant dit s'il reste une ligne pour elle, ou seulement un écran à mettre à jour.
         looks.yields.set(journal, Date.now() + YIELD_MS);
+        roleOf(journal).held = false;
+        looks.behind = true;
+        continue;
+      }
+      if (e === OVERTAKEN) {
+        // Un autre poste a recopié ces versions pendant ce passage : rien n'est écrit, rien n'est en erreur, la carte ne change pas.
+        // Qui travaille ne change pas non plus : le passage suivant relit, au prochain coup d'œil.
+        Object.assign(looks, { again: true, behind: true });
         continue;
       }
       state.readOnly = state.viewer || isAccessError(e);
@@ -1040,6 +1124,9 @@ export async function consolidateAll({ reread = false } = {}) {
   if (busy) return null;
   busy = true;
   if (reread) settled.clear();
+  // Un passage que la personne a demandé (bouton, retour sur la page, décision) fait le travail, quel que soit le poste qui le
+  // faisait jusque-là.
+  looks.forcedAll = reread;
   let changed = false;
   const shown = failureShown();
   try {
