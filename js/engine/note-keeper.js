@@ -39,6 +39,7 @@ export async function noteChecks() {
 
 // Attente qui ne retient pas un programme sur le point de finir (les essais) ; dans une page, une attente ordinaire.
 const pause = ms => new Promise((resolve) => {
+  /** @type {any} Un nombre dans une page, un objet sous Node. */
   const timer = setTimeout(resolve, ms);
   if (timer && typeof timer.unref === 'function') timer.unref();
 });

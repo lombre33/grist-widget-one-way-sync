@@ -35,9 +35,15 @@ export function reinforceNotes(group, { rerender, out, readOnly = false }) {
     case 'suggest':
       return make({ tone: 'info', title: t('recv.renf.suggest.title'), lines: [t('recv.renf.suggest.body'), t('recv.renf.suggest.safe')], actions: [act(t('recv.renf.start'), start, true)] });
     case 'pending':
-      return make({ tone: 'info', title: t('recv.renf.pending.title'), lines: [t('recv.renf.pending.body', { end, days: GRACE_DAYS }), t('recv.renf.pending.safe')], actions: [act(t('recv.renf.reply'), again), act(t('recv.renf.revert'), revert, false, 'undo')] });
+      return make({
+        tone: 'info', title: t('recv.renf.pending.title'), lines: [t('recv.renf.pending.body', { end, days: GRACE_DAYS }), t('recv.renf.pending.safe')],
+        actions: [act(t('recv.renf.reply'), again), act(t('recv.renf.revert'), revert, false, 'undo')],
+      });
     case 'expired':
-      return make({ tone: 'err', title: t('recv.renf.expired.title'), lines: [t('recv.renf.expired.body', { end }), t('recv.renf.expired.how')], actions: [act(t('recv.renf.reply'), again, true), act(t('recv.renf.revert'), revert, false, 'undo')] });
+      return make({
+        tone: 'err', title: t('recv.renf.expired.title'), lines: [t('recv.renf.expired.body', { end }), t('recv.renf.expired.how')],
+        actions: [act(t('recv.renf.reply'), again, true), act(t('recv.renf.revert'), revert, false, 'undo')],
+      });
     case 'done':
       return make({ tone: 'info', title: '', lines: [t('recv.renf.done', { at: dateText(group.note.renf.done * 1000) })] });
     default:

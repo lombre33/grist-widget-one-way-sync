@@ -51,6 +51,7 @@ export const smallButton = (label, iconName, onclick, { kind = '', disabled = fa
 // surveiller), « err » (ne marche plus ; annoncé aux lecteurs d'écran). Un avis qui demande un geste a un
 // titre, une ou deux phrases et ses boutons ; une simple information tient en une phrase (`message`).
 // `body` : nœuds en plus des phrases (tableau, liste) ; `attrs` : attributs de l'avis (data-…).
+/** @param {{ tone?: string, title?: string, lines?: any[], body?: any, actions?: any[], className?: string, [attribute: string]: any }} [options] */
 export function notice({ tone = 'info', title = '', lines = [], body = [], actions = [], className = '', ...attrs } = {}) {
   return el('div', { class: `msg msg-${tone} notice${className ? ` ${className}` : ''}`, role: tone === 'err' ? 'alert' : 'status', ...attrs },
     title ? el('strong', { class: 'notice-title' }, title) : null,
@@ -151,8 +152,9 @@ export function redraw(root, nodes) {
   restoreFocus(root, spot);
 }
 
+/** @param {{ title: string, body: any, buttons?: any[], width?: number | 'full', onClose?: (result?: any) => void, guard?: any }} options */
 export function openModal({ title, body, buttons = [], width = 480, onClose, guard = null }) {
-  const opener = document.activeElement;
+  const opener = /** @type {HTMLElement | null} */ (document.activeElement);
   const main = document.getElementById('main');
   const spot = main ? focusSpot(main, opener) : null;
   const titleId = `modal-title-${stack.length}`;
@@ -420,6 +422,7 @@ function fitHeight(list) {
 // Choix d'une valeur dans une liste filtrable (tables, colonnes) : un bouton qui affiche le choix
 // et ouvre la liste sous lui. `items` : [{ value, label }]. Échap referme la liste seule ; les flèches
 // parcourent les choix (`pickMove`), Entrée prend celui qui a le focus.
+/** @param {{ items: any[], value: any, label: string, onChange?: (value: any) => void }} options */
 export function pickField({ items, value, label, onChange = () => {} }) {
   let current = value;
   const button = el('button', { class: 'btn pick-button', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });

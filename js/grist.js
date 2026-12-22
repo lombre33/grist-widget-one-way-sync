@@ -20,8 +20,8 @@ import { createRestPort } from './engine/rest-port.js';
 // Requête vers une instance Grist de la liste (config.js), jamais ailleurs, sans les cookies de
 // la personne (le jeton, quand il en faut un, est dans l'adresse).
 // Une requête qui n'a pas de réponse au bout de ce délai est abandonnée : sans cela, une réponse qui n'arrive jamais (mandataire qui
-// retient la requête, réseau qui ne coupe pas) suspend la boucle qui l'attend, et la recopie s'arrête sans une erreur (audit du
-// 25 novembre : /compare retenue en route, rien n'arrivait plus et la carte restait « À jour »). Les fichiers ont plus de temps.
+// retient la requête, réseau qui ne coupe pas) suspend la boucle qui l'attend, et la recopie s'arrête sans une erreur, la
+// carte restant « À jour » (cas vu : /compare retenue en route). Les fichiers ont plus de temps.
 const REQUEST_MS = 120000;
 const TRANSFER_MS = 600000;
 async function gristFetch(url, options = {}, ms = REQUEST_MS) {
@@ -82,7 +82,7 @@ async function answerOf(response, limit = 200) {
 }
 
 // Une requête REST dont le navigateur n'a pas pu lire la réponse (TypeError de `fetch` : « NetworkError when attempting to
-// fetch resource », « Failed to fetch »). Vu sur DINUM (18 novembre 2026) : quand Grist refuse le jeton `auth=` (401 « Broken
+// fetch resource », « Failed to fetch »). Cas réel : quand Grist refuse le jeton `auth=` (401 « Broken
 // token », « Cannot verify token », « Token has expired »), sa réponse n'a aucun en-tête CORS, et le navigateur la cache : la personne
 // lit une erreur de réseau sans code d'état (sonde `tests/e2e/tools/probe-cors-token.mjs`). Un refus de droits (403) a ses en-têtes,
 // lui, et reste lisible. L'erreur dit quelle requête a échoué (`méthode chemin`, jamais l'adresse complète ni le jeton) et garde son type
@@ -95,6 +95,7 @@ const onlyUnreachable = (method, path) => (e) => { throw e instanceof TypeError 
 const http = {
   // REST du document courant, avec le jeton de la personne (`full`) ou en lecture seule. Grist exige
   // l'un de ces en-têtes pour toute écriture sans cookie (protection CSRF).
+  /** @param {string} method @param {string} path @param {{ body?: any, params?: object, full?: boolean, timeout?: number }} [options] */
   async request(method, path, { body, params, full = false, timeout } = {}) {
     const query = Object.entries(params || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
     const url = await authUrl(`${path}${query ? `?${query}` : ''}`, { full });
@@ -107,6 +108,7 @@ const http = {
   },
   // Sans jeton : écriture anonyme en JSON (l'en-tête Content-Type suffit à Grist), fiche d'un partage,
   // document public.
+  /** @param {string} method @param {string} url @param {{ body?: any, timeout?: number }} [options] */
   async anonymous(method, url, { body, timeout } = {}) {
     return answerOf(await gristFetch(url, {
       method,

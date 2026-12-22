@@ -4,7 +4,10 @@
 import { EXPORT_COL, KIND, LOT_COL, RESEND_COL, SCHEMA_COL, SYNC_TABLE, TABLE_COL, TYPE_COL, nowS } from '../engine/logic/common.js';
 import { known } from '../engine/errors.js';
 import { maskKey } from '../engine/logic/codes.js';
-import { conditionExport, driftDetails, exportDrift, exportEmail, exportStatus, exportTables, failureStatus, hookBusy, hookErrorKey, hookJournal, hookStatus, hooksOf, NO_UNBLOCK, queueBlocker, readTables } from '../engine/logic/exports.js';
+import {
+  conditionExport, driftDetails, exportDrift, exportEmail, exportStatus, exportTables, failureStatus, hookBusy, hookErrorKey, hookJournal, hookStatus,
+  hooksOf, NO_UNBLOCK, queueBlocker, readTables,
+} from '../engine/logic/exports.js';
 import { editorsEditStructure, hiddenTables } from '../engine/logic/acl.js';
 import { STATES, parseLot } from '../engine/logic/journal.js';
 import { eventsOf, recentDrops, recentGone, vanishedRecipients } from '../engine/logic/notes.js';
@@ -16,7 +19,7 @@ import { deleteWebhook, docIdentity, fetchRows, listWebhooks, publicAccess, read
 import { expiresAt, unkeyedRecipients } from '../engine/logic/trust.js';
 import { unsignedHooks } from '../engine/logic/reinforce.js';
 import { columnFault, foreignSync, hasContent, lostSync, ownsSync, refusedColumn, strayColumns, syncColumnIds } from '../engine/logic/strays.js';
-import { protectSync, ruleRefusal, syncRules } from '../engine/acl.js';
+import { protectSync, syncRules } from '../engine/acl.js';
 import { ensureSyncTable, identified, isCharge, protectMemos, readHooks, readSourceNote, refreshMajLe, refreshOptions, updateSourceNote, watchRows } from '../engine/source/synchro.js';
 import { catchUp, currentCharge, flowOf, resendTables } from '../engine/source/resend.js';
 import { exportEstimate } from '../engine/source/estimate.js';
@@ -331,7 +334,9 @@ const exportNotes = (exp, newColumnsActions) => [
   !exp.tables.length && !exp.retour ? message('err', t('send.export.rowsGone')) : null,
   exp.hidden.length ? message('err', t('send.public.hiddenNow', { tables: exp.hidden.join(', ') })) : null,
   exp.structure ? message('warn', t('send.renforce.structure')) : null,
-  exp.lost.length ? message('warn', [t('send.export.lost', { tables: exp.lost.join(', ') }), ...(exp.lost.some(table => table.includes('_summary_')) ? [t('send.export.lost.summary')] : [])].join(' ')) : null,
+  exp.lost.length
+    ? message('warn', [t('send.export.lost', { tables: exp.lost.join(', ') }), ...(exp.lost.some(table => table.includes('_summary_')) ? [t('send.export.lost.summary')] : [])].join(' '))
+    : null,
   ...stuckNotices(exp),
   driftNotice(exp),
   ...goneNotices(exp),
@@ -683,11 +688,14 @@ function inviteRow(exp, inv, ownerOnly, out) {
   const until = t(expired ? 'send.invite.expiredOn' : 'send.invite.until', { at: dateText(expiresAt(inv.at) * 1000) });
   return el('li', { class: 'person' },
     el('div', { class: 'person-head' },
-      el('span', { class: 'person-who' }, inv.replaces ? t('send.renf.pending', { who: personNameOf(exp, inv), at: dateText(inv.at * 1000) }) : t('send.invite.pending', { at: dateText(inv.at * 1000) })),
+      el('span', { class: 'person-who' }, inv.replaces
+        ? t('send.renf.pending', { who: personNameOf(exp, inv), at: dateText(inv.at * 1000) })
+        : t('send.invite.pending', { at: dateText(inv.at * 1000) })),
       expired ? statusPill(inv.replaces ? 'renfExpired' : 'expired', 'err') : statusPill(inv.replaces ? 'renfWait' : 'invited', 'pending')),
     el('p', { class: 'muted small' }, [back ? t('send.mode.echange') : until, inv.renforce ? t('send.renforce.on') : ''].filter(Boolean).join(' · ')),
     el('div', { class: 'person-actions' },
-      wizardButton(back ? t('send.back.resume') : expired ? t('send.newCode.ok') : t('send.reply'), back ? 'link' : expired ? 'key' : 'paste', () => openRecipient(exp, inv), { primary: true, ownerOnly }),
+      wizardButton(back ? t('send.back.resume') : expired ? t('send.newCode.ok') : t('send.reply'), back ? 'link' : expired ? 'key' : 'paste',
+        () => openRecipient(exp, inv), { primary: true, ownerOnly }),
       inv.journal && inv.ready ? wizardButton(t('send.back.again'), 'key', () => openRecipient(exp, { ...inv, ready: false }), { ownerOnly }) : null,
       actionButton(t('send.action.cancel'), 'trash', () => cancelInvitation(inv), ownerOnly, out, { kind: 'btn-danger-text' })));
 }

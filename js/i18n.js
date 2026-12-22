@@ -64,8 +64,10 @@ export function typeName(type) {
 // et title).
 export function translatePage() {
   document.documentElement.lang = LANG;
-  for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
-  for (const el of document.querySelectorAll('[data-i18n-label]')) {
+  /** @type {(selector: string) => NodeListOf<HTMLElement>} */
+  const all = selector => document.querySelectorAll(selector);
+  for (const el of all('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  for (const el of all('[data-i18n-label]')) {
     el.setAttribute('aria-label', t(el.dataset.i18nLabel));
     el.title = t(el.dataset.i18nLabel);
   }

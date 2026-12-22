@@ -16,7 +16,7 @@ import { finishEdit, saveChosenExport } from '../engine/source/export.js';
 import { receivedDests } from '../engine/logic/received.js';
 import { recipientWizard } from './recipient-wizard.js';
 import { progressTo } from './flow.js';
-import { backButton, cancelButton, checkList, closeButtons, confirmDialog, el, laterButton, message, notice, openWizard, pickField, run, withHelp } from '../ui.js';
+import { backButton, cancelButton, checkList, closeButtons, confirmDialog, el, laterButton, message, openWizard, pickField, run, withHelp } from '../ui.js';
 import { filterEditor, filterSummary } from './filter-editor.js';
 import { columnLabel, togglePart } from './export-parts.js';
 import { linkSection, offersOf, pulledColumns } from './export-links.js';
@@ -137,12 +137,15 @@ function autoColsBlock(ctx) {
 // rules.js, docformat.js : en-têtes, règles conditionnelles simples, monnaie résolue, langue du document, en plus des
 // formats que la CIBLE reprend déjà), les descriptions des colonnes et celle de chaque table (voir descriptions.js), l'ordre et
 // les colonnes cachées de la page de chaque table (voir layout.js : décochée d'emblée, elle change l'affichage chez le destinataire).
-// Chaque case dit combien de colonnes (de tables) sont concernées. Toutes décochées d'emblée pour un nouvel export (Antoine, 17 novembre : ce que la
+// Chaque case dit combien de colonnes (de tables) sont concernées. Toutes décochées d'emblée pour un nouvel export (ce que la
 // personne ne coche pas ne quitte pas le document, y compris les descriptions, qui peuvent porter des notes internes) ; pour un export
 // modifié, telles que l'export l'est déjà. Jamais en Échange (les colonnes y vont dans les deux sens). Les formules (voir
 // column-formulas.js) ferment la liste : décochées d'emblée, avec un message qui demande si l'on est sûr (c'est du Python qu'un
 // destinataire exécutera chez lui), et une pastille qui le dit avant le clic.
-const ELEMENTS = [['style', 'send.el.style', 'send.el.style.count'], ['notes', 'send.el.notes', 'send.el.notes.count'], ['tableNote', 'send.el.tableNote', 'send.el.tableNote.count'], ['layout', 'send.el.layout', 'send.el.layout.count']];
+const ELEMENTS = [
+  ['style', 'send.el.style', 'send.el.style.count'], ['notes', 'send.el.notes', 'send.el.notes.count'],
+  ['tableNote', 'send.el.tableNote', 'send.el.tableNote.count'], ['layout', 'send.el.layout', 'send.el.layout.count'],
+];
 async function elementsBlock(ctx, schema) {
   if (ctx.exp?.echange) {
     ctx.elements = { style: false, notes: false, tableNote: false, layout: false, formulas: false };
@@ -151,7 +154,10 @@ async function elementsBlock(ctx, schema) {
   if (!ctx.elements) {
     const sent = ctx.exp ? noteSent(ctx.exp.tables.flatMap(tb => tb.columns)) : null;
     ctx.elements = ctx.exp
-      ? { style: ctx.exp.tables.some(tb => tb.columns.some(c => c.fmt)), notes: sent.notes, tableNote: sent.table, layout: layoutSent(ctx.exp.tables.flatMap(tb => tb.columns)), formulas: formulasOffered(ctx.exp.tables.flatMap(tb => tb.columns)) }
+      ? {
+        style: ctx.exp.tables.some(tb => tb.columns.some(c => c.fmt)), notes: sent.notes, tableNote: sent.table,
+        layout: layoutSent(ctx.exp.tables.flatMap(tb => tb.columns)), formulas: formulasOffered(ctx.exp.tables.flatMap(tb => tb.columns)),
+      }
       : { style: false, notes: false, tableNote: false, layout: false, formulas: false };
   }
   const counts = elementCounts(schema, ctx.chosen, await fetchRows('_grist_Views_section'));

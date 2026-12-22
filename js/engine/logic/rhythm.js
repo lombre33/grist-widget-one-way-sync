@@ -5,8 +5,8 @@
 //                   par exemple un 403 sans en-tête CORS : fetch lève alors une erreur, sans code) ; l'empreinte reste celle
 //                   d'avant et les tables sont inconnues ;
 //  - 'refused'    : Grist refuse la comparaison (401, 403 lisible : il faut pouvoir lire tout le document).
-// Une réponse manquée ne veut pas dire « rien n'a changé » : mesuré dans un vrai Grist (le 18 novembre), la CIBLE, qui la lisait
-// ainsi, ne recopiait plus que toutes les 5 minutes quand /compare était bloqué comme sur DINUM (221 s et 301 s au lieu de 10 s).
+// Une réponse manquée ne veut pas dire « rien n'a changé » : lue ainsi, une CIBLE dont /compare est bloqué en route ne recopierait
+// plus que toutes les 5 minutes (mesuré dans un vrai Grist : 221 s et 301 s au lieu de 10 s).
 // Elle garde alors le rythme d'avant la comparaison (toutes les 10 s tant que des lignes arrivent, puis toutes les minutes), et
 // renonce à la comparaison après COMPARE_TRIES réponses manquées de suite (un raté isolé ne la coupe pas).
 import { APPLIED_COL, RECEIVED_COL } from './common.js';
@@ -28,8 +28,8 @@ export function nextCompare(fails, verdict) {
 
 // ---------------------------------------------------------------------------------------------
 // Coup d'œil sur un journal, sans le relire. Un passage lit le journal entier ; à plusieurs postes, ou pour qui Grist refuse de dire
-// ce qui a changé (tout éditeur qui n'est pas propriétaire : voir rest-port.js), c'était un journal relu par poste et par minute
-// (audit du 22 décembre : 24 Mo en trois minutes au repos pour un journal de 5 000 lignes). La page demande à la place la plus
+// ce qui a changé (tout éditeur qui n'est pas propriétaire : voir rest-port.js), ce serait un journal relu par poste et par minute
+// (mesuré : 24 Mo en trois minutes au repos pour un journal de 5 000 lignes). La page demande à la place la plus
 // récente des lignes « ouvertes » du journal (reçue pas encore dépliée, ou version pas encore recopiée : APPLIED_COL faux), une
 // seule ligne, et la compare à ce que son dernier passage a laissé. Grist numérote une ligne nouvelle après toutes les autres, et le
 // nettoyage garde toujours la plus récente (voir planPurge) : une arrivée est donc toujours la plus récente des lignes ouvertes,

@@ -5,7 +5,7 @@
 // `lotFormula`) ; trois montages : sans préfixe, préfixe `Gfs_`, aucune table.
 //
 // Si le texte DOIT changer (une vraie évolution du protocole), c'est une décision, pas un détail : relever la version du
-// moteur (`engine/version.js`) et le dire dans GFS-ETAT.md, puis réécrire la référence avec `UPDATE_GOLDEN=1 npm test`.
+// moteur (`engine/version.js`), le dire dans `engine/VERSIONS.md` et dans GFS-ETAT.md, puis réécrire la référence avec `UPDATE_GOLDEN=1 npm test`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

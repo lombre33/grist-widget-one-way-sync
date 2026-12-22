@@ -106,11 +106,13 @@ export const currentRules = (resources, rules) => rules.filter(isWidgetRule).sor
 // BulkAddRecord : Grist range chaque ajout avant la première position plus grande que la sienne, et
 // ses positions sont positives, donc des AddRecord successifs à positions négatives s'inversaient
 // (vérifié : le document se rechargeait à chaque affichage).
+/** @param {any[]} resources @param {any[]} rules @param {any[]} wanted @param {(tableId: string) => boolean} [missing] */
 export function aclActions(resources, rules, wanted, missing = () => false) {
   if (currentRules(resources, rules).map(ruleText).join('\n') === wanted.map(ruleText).join('\n')) return [];
   const mine = rules.filter(isWidgetRule);
   const others = new Set(rules.filter(r => !isWidgetRule(r)).map(r => r.resource));
   const free = resources.filter(r => r.tableId !== '*' && missing(r.tableId) && !others.has(r.id)).map(r => r.id);
+  /** @type {any[][]} */
   const actions = [['BulkRemoveRecord', '_grist_ACLRules', mine.map(r => r.id)], ['BulkRemoveRecord', '_grist_ACLResources', free]].filter(a => a[2].length);
   const kept = resources.filter(r => !free.includes(r.id));
   let pos = Math.min(0, ...rules.filter(r => !isWidgetRule(r)).map(r => r.rulePos || 0)) - wanted.length - 1;

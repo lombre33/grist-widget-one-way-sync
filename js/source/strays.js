@@ -46,7 +46,9 @@ export function strayDialog(strays, { stuck = false } = {}) {
     body: el('div', { class: 'form' },
       el('p', {}, t('send.stray.dialog.intro', { n: strays.length })),
       el('ul', { class: 'stray-list' }, strays.map(columnLine)),
-      risky ? message('warn', t('send.stray.save', { n: strays.filter(hasContent).length, cols: strays.filter(hasContent).map(s => s.id).join(', ') })) : el('p', { class: 'small' }, t('send.stray.empty', { n: strays.length })),
+      risky
+        ? message('warn', t('send.stray.save', { n: strays.filter(hasContent).length, cols: strays.filter(hasContent).map(s => s.id).join(', ') }))
+        : el('p', { class: 'small' }, t('send.stray.empty', { n: strays.length })),
       risky ? el('label', { class: 'check' }, sure, t('send.stray.sure')) : null,
       stuck ? el('p', { class: 'muted small' }, t('send.stray.unblock')) : null,
       report),

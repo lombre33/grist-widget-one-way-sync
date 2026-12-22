@@ -148,7 +148,7 @@ export function keptKeys(keys, hookIds, pendingIds) {
 // champ du JSON (`"sigs"` : { empreinte de la clé : signature }), que la CIBLE retire pour vérifier
 // la sienne. Un changement de colonnes change donc la signature du lot, qui repart avec elles. Le
 // widget SOURCE signe de même l'avis de fin ('fin', dans Synchro_Lot), pour un seul destinataire.
-// Avant la 0.10, une seule clé par export signait (`"sig"`) : encore acceptée, avec la clé reçue.
+// Un export d'avant la 0.10 signe d'une seule clé (`"sig"`) : encore acceptée, avec la clé reçue.
 
 const SIGNED = { [KIND.lot]: LOT_COL, [KIND.keys]: LIST_COL, [KIND.end]: LOT_COL };
 const SIG_TAIL = /, "sig": "([0-9a-f]{64})"\}$/;

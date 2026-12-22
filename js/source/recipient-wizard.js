@@ -8,7 +8,6 @@
 // formulaire doit désigner le document que dit la fiche. Un code de contrôle, tiré de l'adresse, du
 // secret, des clés publiques et du niveau de sécurité, s'affiche des deux côtés ; en sécurité
 // renforcée (`renforce`), il faut l'avoir comparé.
-import { nowS } from '../engine/logic/common.js';
 import { docUrl, maskKey } from '../engine/logic/codes.js';
 import { summaryTables } from '../engine/logic/summary.js';
 import { docIdentity, readSchema } from '../grist.js';
@@ -76,7 +75,9 @@ async function showOptions(ctx) {
     echange: el('div', { class: more ? '' : 'hidden' }, message('info', t(more ? 'send.mode.echange.moreHelp' : 'send.mode.echange.help'))),
   };
   const report = el('div', { class: 'report' });
-  const mode = () => (document.querySelector('input[name="gristsync-mode"]:checked') || {}).value;
+  /** @type {(selector: string) => HTMLInputElement | null} */
+  const input = selector => document.querySelector(selector);
+  const mode = () => (input('input[name="gristsync-mode"]:checked') || {}).value;
   // Le parcours principal d'abord (un seul sens, avec secret) ; les autres modes, plus discrets.
   ctx.wizard.show(STEP.options, [
     el('p', { class: 'muted small' }, t('send.person.tables', { tables: exp.tables.map(tb => tb.table).join(', ') })),

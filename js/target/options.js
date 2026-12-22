@@ -53,7 +53,9 @@ export function optionsDialog(group, owner, render) {
     // Seul un propriétaire lève la lecture seule : la règle en place ne part pas avec la note, que
     // d'autres peuvent réécrire (voir lockedTables).
     const release = owner && note.verrou && !verrou ? note.tables.map(tb => tb.dest) : [];
-    await updateJournalNote(group.journal, ({ archive: a, verrou: v, ask: k, oubli: o, ...rest }) => ({ ...rest, ...optionsNote({ archive, verrou: owner ? verrou : v, ask, oubli: owner ? oubli : o }) }));
+    await updateJournalNote(group.journal, ({ archive: a, verrou: v, ask: k, oubli: o, ...rest }) => ({
+      ...rest, ...optionsNote({ archive, verrou: owner ? verrou : v, ask, oubli: owner ? oubli : o }),
+    }));
     m.close();
     if (release.length) await syncRules({ release });
     await render();

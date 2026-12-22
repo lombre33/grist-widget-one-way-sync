@@ -16,6 +16,7 @@ export { TABLE_PREFIX_RULE } from './logic/common.js';
 // donner une fois, avant le premier appel, et toujours le même pour un même document : changer de
 // préfixe fait perdre de vue les tables créées avec l'ancien.
 // `version` : la version de l'application, écrite dans les codes qu'elle fait (ENGINE_VERSION à défaut).
+/** @param {{ port?: object, prefix?: string, version?: string }} [options] */
 export function startEngine({ port, prefix = '', version } = {}) {
   setTablePrefix(prefix);
   setAppVersion(version);

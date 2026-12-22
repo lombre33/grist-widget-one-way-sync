@@ -1,7 +1,7 @@
 // Effacer l'historique d'une réception et nettoyer son journal, sur demande (bouton de la carte CIBLE ; la SOURCE l'appelle aussi
-// pour les journaux de retour d'un Échange, voir source/history.js). Par défaut aucun passage ne le fait seul (décision du porteur,
-// 12 novembre : pas de purge automatique) ; une réception peut choisir une durée de conservation (option `oubli` de la note, audit
-// externe du 22 décembre) : un passage de recopie vide alors ce qui a dépassé cet âge (`forgetOld`, voir forget.js), page ouverte.
+// pour les journaux de retour d'un Échange, voir source/history.js). Par défaut aucun passage ne le fait seul (pas de purge
+// automatique : c'est une décision, pas un oubli) ; une réception peut choisir une durée de conservation (option `oubli` de la
+// note) : un passage de recopie vide alors ce qui a dépassé cet âge (`forgetOld`, voir forget.js), page ouverte.
 //
 // Ce qui part (voir logic/clean.js) : l'avant de chaque modification et le numéro des lignes supprimées (`Sync_Avant`), les valeurs de
 // la dernière version d'une clé supprimée ou partie de la SOURCE. Ce qui est noté : l'heure (`histo` dans la note du journal), avant
@@ -17,7 +17,8 @@ import { journalNote } from '../logic/received.js';
 import { apply, fetchRows, readSchema, withLock } from '../port.js';
 import { blankActions } from './forget.js';
 import { updateJournalNote } from './journals.js';
-import { sealing, sealsSeen } from './loop.js';
+import { sealsSeen } from './pass-state.js';
+import { sealing } from './unpack.js';
 
 // Rend { before, values } : combien de cellules d'avant et de lignes supprimées ont été vidées, ou null si ce n'est pas une réception.
 export const cleanJournal = journal => withLock('gristsync-consolidation', async () => {

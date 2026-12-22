@@ -14,6 +14,19 @@ jobs:
           node-version: '22'
       - run: npm test
 
+  # Contrôle statique de `js/` (noms importés qui n'existent pas, arguments en trop, noms jamais lus) : TypeScript lit le
+  # JavaScript tel qu'il est servi, rien n'est compilé ni ajouté au widget (voir `jsconfig.json`).
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
   integration:
     # Version fixée : depuis le 6 novembre 2026, « ubuntu-latest » est Ubuntu 26.04, que Playwright 1.56.1
     # ne sait pas installer (« does not support chromium on ubuntu26.04-x64 »). À relever avec Playwright.

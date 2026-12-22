@@ -4,7 +4,8 @@
 // (GFS) écrit le sien, avec la même forme (PORT_SHAPE, engine/port.js).
 import {
   apply, clearWebhookQueue, createWebhook, deleteWebhook, deleteWebhookWithNotice, docChanges, docIdentity, downloadAttachment, fetchRows, isOwner,
-  journalStats, listWebhooks, pickRows, postRows, postToHook, publicAccess, publicRecords, querySql, readSchema, renameWebhook, selectRows, setWebhookEnabled, shareInfo, uploadAttachment, webhookConditions, withLock,
+  journalStats, listWebhooks, pickRows, postRows, postToHook, publicAccess, publicRecords, querySql, readSchema, renameWebhook, selectRows,
+  setWebhookEnabled, shareInfo, uploadAttachment, webhookConditions, withLock,
 } from './grist.js';
 import { t } from './i18n.js';
 import { readPref, writePref } from './prefs.js';

@@ -84,8 +84,8 @@ export const formulasSent = columns => formulaItems(columns).length > 0;
 // CIBLE : lire une formule avant de la poser
 
 // Modules qu'une formule peut importer : calcul, dates, texte. Tout autre est refusé (système, réseau, fichiers). `string` (son
-// `Formatter().get_field` lit un attribut par son nom : un `getattr` déguisé) et `fractions` (qui montre `operator`) n'y sont
-// plus depuis la 0.30.4.
+// `Formatter().get_field` lit un attribut par son nom : un `getattr` déguisé) et `fractions` (qui montre `operator`) n'en font
+// pas partie, exprès.
 export const SAFE_MODULES = ['math', 'datetime', 'time', 'calendar', 're', 'json', 'decimal', 'statistics',
   'itertools', 'functools', 'collections', 'random', 'unicodedata'];
 
@@ -100,7 +100,14 @@ export const SAFE_MODULES = ['math', 'datetime', 'time', 'calendar', 're', 'json
 //  - l'intérieur de Grist (`grist`, `docmodel`, `engine`, `sandbox`) et ce qui bloque le calcul de tout le document
 //    (`while` : une boucle sans fin ; `sleep`, `exit`, `quit`).
 // Les doubles tirets bas et tout nom qui commence par un tiret bas le sont à part (`forbiddenProblems`).
-const FORBIDDEN = /\b(?:eval|exec|compile|open|input|breakpoint|help|exit|quit|getattr|setattr|delattr|globals|locals|vars|memoryview|attrgetter|methodcaller|Formatter|vformat|get_field|import_module|os|sys|subprocess|socket|urllib|requests|http|ftplib|smtplib|ctypes|importlib|pickle|shelve|shutil|pathlib|builtins|bltns|inspect|gc|signal|threading|multiprocessing|asyncio|operator|codecs|copyreg|enum|monitoring|REQUEST|Response|HTTPError|grist|docmodel|engine|sandbox|while|sleep)\b/g;
+const FORBIDDEN_WORDS = [
+  'eval', 'exec', 'compile', 'open', 'input', 'breakpoint', 'help', 'exit', 'quit', 'getattr', 'setattr', 'delattr', 'globals', 'locals', 'vars',
+  'memoryview', 'attrgetter', 'methodcaller', 'Formatter', 'vformat', 'get_field', 'import_module', 'os', 'sys', 'subprocess', 'socket', 'urllib',
+  'requests', 'http', 'ftplib', 'smtplib', 'ctypes', 'importlib', 'pickle', 'shelve', 'shutil', 'pathlib', 'builtins', 'bltns', 'inspect', 'gc',
+  'signal', 'threading', 'multiprocessing', 'asyncio', 'operator', 'codecs', 'copyreg', 'enum', 'monitoring', 'REQUEST', 'Response', 'HTTPError',
+  'grist', 'docmodel', 'engine', 'sandbox', 'while', 'sleep',
+];
+const FORBIDDEN = new RegExp(`\\b(?:${FORBIDDEN_WORDS.join('|')})\\b`, 'g');
 
 // La formule sans ses commentaires ni le contenu de ses textes (remplacé par `""`), pour la lire sans prendre un mot d'un
 // texte pour du code. Le contenu d'un texte f"…" reste : Python y exécute ce qui est entre accolades. Un texte simple
@@ -240,7 +247,10 @@ function planFormula(c, { entry, here, own, map, tables, every, replace }) {
   const state = placed(column, kind, formula);
   const ok = !problems.length;
   const applied = replace && ok && state !== 'same';
-  return { action: applied ? formulaWrite(entry.dest, to, kind, formula) : null, item: { id: c.id, to, label: c.label || c.id, formula, kind, state: applied ? 'same' : state, problems, ok, applied } };
+  return {
+    action: applied ? formulaWrite(entry.dest, to, kind, formula) : null,
+    item: { id: c.id, to, label: c.label || c.id, formula, kind, state: applied ? 'same' : state, problems, ok, applied },
+  };
 }
 
 // Ce qui s'oppose à poser la formule : sa lecture (formulaProblems), une colonne que le widget n'a pas créée, une colonne déjà de formule ici.

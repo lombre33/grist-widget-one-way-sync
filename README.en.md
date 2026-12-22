@@ -11,7 +11,7 @@ No server to host, no dependencies, and only the columns you pick leave the docu
 
 <img src="docs/images/14-cible-historique.png" width="820" alt="The widget in the receiving document: the “Annuaire” export is up to date and lists the rows added, changed and deleted since the last visit">
 
-<sub>Version 0.33.0 · Grist 1.7.11 or later · GPL-3.0 license · Grist Factory</sub>
+<sub>Version 0.33.1 · Grist 1.7.11 or later · GPL-3.0 license · Grist Factory</sub>
 
 </div>
 
@@ -293,12 +293,13 @@ The documentation is in French.
 
 ```bash
 npm test                    # logic, texts and tutorial images (Node 20+, no dependencies)
-npm install                 # Playwright, for the integration test only
+npm install                 # Playwright (integration test) and TypeScript (static check): development tools only
+npm run check               # static check of js/: TypeScript reads the JavaScript, nothing is compiled
 tests/e2e/start-grist.sh    # throwaway Grist in Docker
 npm run test:e2e            # full walkthrough in a real Grist and a real browser
 ```
 
-Both suites run on every push.
+Both suites and the static check run on every push. The widget itself stays free of dependencies and of any build step.
 
 ## License
 

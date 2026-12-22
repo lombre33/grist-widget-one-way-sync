@@ -33,11 +33,23 @@ patches['/js/engine/logic/tally.js'] = text => {
 Object.assign(patches0, patches);
 // BEFORE=1 : le widget sert l'ancien texte des deux boucles (avant la correction du 25 novembre), pour voir la panne avant/après.
 if (process.env.BEFORE === '1') {
-  patches['/js/engine/target/loop.js'] = text => text
-    .replace(/  const tick = async \(\) => \{\n    try \{\n      if \(page.visible\(\) && await due\(\)\) await consolidateAll\(\);\n    \} catch \(e\) \{[\s\S]*?\n    \} finally \{\n      setTimeout\(tick, POLL_MS\);\n    \}\n  \};/, '  const tick = async () => {\n    if (page.visible() && await due()) await consolidateAll();\n    setTimeout(tick, POLL_MS);\n  };')
-    .replace(/  if \(changed \|\| failureShown\(\) !== shown\) await Promise.resolve\(\).then\(onChange\).*\n/, '  if (changed) await onChange();\n');
-  patches['/js/source/tab.js'] = text => (patches0['/js/source/tab.js'] ? patches0['/js/source/tab.js'](text) : text)
-    .replace(/  try \{\n    const \{ moving, changed \} = refreshPeople[\s\S]*?\n  \} catch \(e\) \{[\s\S]*?if \(!flowTimer\) watchFlows\(IDLE_MS\);\n  \}\n\}/, "  const { moving, changed } = refreshPeople(hooks, refreshFlows(charge, hooks, conditions, loading > 0));\n  const moved = await accessChanged();\n  if ((changed || moved) && !document.querySelector('.scrim')) await refreshSource();\n  else watchFlows(moving || changed || moved ? FLOW_MS : restMs());\n}");
+  // Un texte d'avant ne se retrouve que dans le code qu'il visait : s'il ne s'applique plus, le relevé « avant » serait celui
+  // d'aujourd'hui sans le dire. Chaque remplacement doit donc changer quelque chose.
+  const old = (path, swaps) => text => swaps.reduce((now, [from, to]) => {
+    const next = now.replace(from, to);
+    if (next === now) throw new Error(`BEFORE=1 : un texte d'avant ne s'applique plus à ${path} (boucle réécrite depuis)`);
+    return next;
+  }, text);
+  // La boucle de recopie sans garde : une erreur du passage ou du dessin l'arrêtait (la condition du passage reste celle d'aujourd'hui).
+  patches['/js/engine/target/loop.js'] = old('/js/engine/target/loop.js', [
+    [/  const tick = async \(\) => \{\n    try \{\n      (if \([^\n]*\) await consolidateAll\(\);)\n    \} catch \(e\) \{[\s\S]*?\n    \} finally \{\n      setTimeout\(tick, POLL_MS\);\n    \}\n  \};/,
+      '  const tick = async () => {\n    $1\n    setTimeout(tick, POLL_MS);\n  };'],
+    [/  if \(changed \|\| failureShown\(\) !== shown\) await Promise.resolve\(\).then\(onChange\).*\n/, '  if (changed) await onChange();\n'],
+  ]);
+  const sourceBefore = old('/js/source/tab.js', [
+    [/  try \{\n    const \{ moving, changed \} = refreshPeople[\s\S]*?\n  \} catch \(e\) \{[\s\S]*?if \(!flowTimer\) watchFlows\(IDLE_MS\);\n  \}\n\}/, "  const { moving, changed } = refreshPeople(hooks, refreshFlows(charge, hooks, conditions, loading > 0));\n  const moved = await accessChanged();\n  if ((changed || moved) && !document.querySelector('.scrim')) await refreshSource();\n  else watchFlows(moving || changed || moved ? FLOW_MS : restMs());\n}"],
+  ]);
+  patches['/js/source/tab.js'] = text => sourceBefore(patches0['/js/source/tab.js'] ? patches0['/js/source/tab.js'](text) : text);
 }
 const h = await createHarness({ port: Number(process.env.PORT || 8710), patches });
 const { records, count, applyActions, webhooks, waitFor, api } = h;

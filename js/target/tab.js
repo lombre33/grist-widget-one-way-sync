@@ -1,9 +1,9 @@
 // Onglet « Recevoir » (document CIBLE) : une carte par export reçu, avec ses tables, ce qui manque,
 // les arrivées suspectes, les valeurs retouchées à la main et l'historique des changements. Un
 // journal encore vide attend son lien.
-import { JOURNAL_PREFIX, RECEIVED_COL, TYPE_COL, isBlank } from '../engine/logic/common.js';
-import { REFUSED, STATES, awaitingPartner } from '../engine/logic/journal.js';
-import { FILE_MAX, fileList } from '../engine/logic/files.js';
+import { JOURNAL_PREFIX, RECEIVED_COL, TYPE_COL } from '../engine/logic/common.js';
+import { awaitingPartner } from '../engine/logic/journal.js';
+import { FILE_MAX } from '../engine/logic/files.js';
 import { docIdentity, fetchRows, isOwner, isReadOnly, journalStats, readSchema } from '../grist.js';
 import { diagnostic } from '../diagnostic.js';
 import { syncRules } from '../engine/acl.js';
@@ -32,11 +32,15 @@ import { receiveWizard } from './wizard.js';
 import { reinforceKind, reinforceNotes } from './reinforce.js';
 import { structureNotes } from './structure.js';
 import { sourceLine } from './source-line.js';
-import { brief, cancelButton, confirmDialog, copyField, durationText, el, errorText, icon, message, noteError, notice, openModal, pickField, pill, redraw, reloading, run, smallButton } from '../ui.js';
+import { history } from './history.js';
+import { changeHead, diffGrid, fold, keepOpen, miniGrid, more, opened, valuesRow } from './values.js';
+import {
+  brief, confirmDialog, copyField, durationText, el, errorText, icon, message, noteError, notice, pill, redraw,
+  reloading, run, smallButton,
+} from '../ui.js';
 import { roleGuide } from '../guide.js';
 import { LANG, dateText, t, timeText } from '../i18n.js';
 
-const HISTORY_MAX = 20;
 let container;
 let wizardOpened = false; // l'assistant ne se rouvre seul qu'une fois par chargement
 // Avis de la dernière action (lien coupé), gardé une minute : le passage de recopie qui suit
@@ -46,10 +50,6 @@ const NOTICE_MS = 60000;
 const lastNotice = () => (flash && Date.now() < flash.until ? flash.node : null);
 const offered = new Set(); // tables déjà proposées en fenêtre pendant ce chargement
 let lostList = []; // réceptions dont le journal a été supprimé, relues à chaque ouverture de l'onglet (voir readLost)
-// Historiques et lignes d'historique ouverts : repliés par défaut, ils le restent d'un dessin à
-// l'autre de l'onglet (un passage qui change quelque chose le redessine).
-const opened = new Set();
-const keepOpen = id => e => (e.currentTarget.open ? opened.add(id) : opened.delete(id));
 
 // Redessine l'onglet s'il est affiché (un passage de la recopie a changé quelque chose).
 // Redessin périodique (après un passage) : il ne touche pas aux règles d'accès, dont le changement
@@ -72,7 +72,10 @@ async function receivedGroups(schema, owner) {
     const rows = known && Number.isFinite(known.rows) ? known.rows : (await fetchRows(journal)).length;
     const waiting = note.mode !== 'public' && !note.retour && !rows;
     const stats = waiting ? null : await journalStats(journal, RECEIVED_COL, TYPE_COL);
-    groups.push({ journal, note, public: note.mode === 'public', waiting, ...receptionFlags({ schema, journal, note, waiting, owner, forms }), owner, docHere, stats, shared: (forms.get(journal) || {}).shared || 0 });
+    groups.push({
+      journal, note, public: note.mode === 'public', waiting, ...receptionFlags({ schema, journal, note, waiting, owner, forms }),
+      owner, docHere, stats, shared: (forms.get(journal) || {}).shared || 0,
+    });
   }
   return groups;
 }
@@ -245,7 +248,11 @@ function tableLine(group, entry) {
 
 // Avis d'une réception : envoi coupé par la SOURCE, lignes manquantes, trop grosses, instantané
 // trop gros, lien partagé, arrivées suspectes, tables proposées ou refusées.
-const cardNotes = group => [arrivalNotes(group), ...stateNotes(group), ...structureNotes(group, { rerender: renderTarget, out: () => container.querySelector('.out'), readOnly: state.readOnly }), ...gapNotes(group), ...formatNotes(group), ...linkNotes(group)];
+const cardNotes = group => [
+  arrivalNotes(group), ...stateNotes(group),
+  ...structureNotes(group, { rerender: renderTarget, out: () => container.querySelector('.out'), readOnly: state.readOnly }),
+  ...gapNotes(group), ...formatNotes(group), ...linkNotes(group),
+];
 
 // L'état de la réception : envoi coupé, formulaire disparu, clé de signature, droits.
 function stateNotes(group) {
@@ -271,7 +278,11 @@ function formatNotes(group) {
   if (!gap) return [];
   const label = format => [format.locale || 'en-US', currencyOf(format)].filter(Boolean).join(' · ');
   const align = async () => {
-    if (!(await confirmDialog({ title: t('recv.format.confirmTitle'), body: t('recv.format.confirmBody', { source: label(source) }), confirmLabel: t('recv.format.action'), kind: 'btn-primary' }))) return;
+    const agreed = await confirmDialog({
+      title: t('recv.format.confirmTitle'), body: t('recv.format.confirmBody', { source: label(source) }),
+      confirmLabel: t('recv.format.action'), kind: 'btn-primary',
+    });
+    if (!agreed) return;
     await alignDocFormat(source);
     flash = { node: message('ok', t('recv.format.done', { source: label(source) })), until: Date.now() + NOTICE_MS };
     await renderTarget();
@@ -316,7 +327,8 @@ function gapNotes(group) {
     Object.entries(note.missing || {}).map(([table, n]) => message('warn', t('recv.missing', { table, n }))),
     // La SOURCE a mis la table en attente : une colonne qu'elle envoie ou que son filtre lit n'existe plus chez elle.
     Object.entries(note.absent || {}).map(([table, cols]) => el('div', { 'data-absent': table }, message('warn', t('recv.absent', { table, cols: cols.join(', '), n: cols.length })))),
-    Object.entries((state.results.get(group.journal) || {}).tally || {}).map(([table, g]) => message('warn', brief(g.late ? 'recv.late' : 'recv.tally', { table, ...g, min: TALLY_GRACE_S / 60 }, tableKey(group.journal, table)))),
+    Object.entries((state.results.get(group.journal) || {}).tally || {}).map(([table, g]) => message('warn',
+      brief(g.late ? 'recv.late' : 'recv.tally', { table, ...g, min: TALLY_GRACE_S / 60 }, tableKey(group.journal, table)))),
     Object.entries(note.big || {}).map(([table, keys]) => message('warn', t('recv.big', { table, n: keys.length }))),
     (note.tooBig || []).length ? message('warn', t('recv.tooBig', { tables: note.tooBig.join(', ') })) : null,
   ];
@@ -326,7 +338,9 @@ function gapNotes(group) {
 function linkNotes(group) {
   const { note } = group;
   return [
-    group.shared && !group.public ? alertBlock(t('recv.shared.title'), [t('recv.shared.body', { n: group.shared })], [button(t('recv.suspect.cut'), 'unlink', acting(() => cutLink(group)), 'btn-danger-text')]) : null,
+    group.shared && !group.public
+      ? alertBlock(t('recv.shared.title'), [t('recv.shared.body', { n: group.shared })], [button(t('recv.suspect.cut'), 'unlink', acting(() => cutLink(group)), 'btn-danger-text')])
+      : null,
     note.suspect ? suspectBlock(group) : null,
     (state.offers.get(group.journal) || []).map(o => el('div', { class: 'offer' }, el('span', { class: 'small' }, t('recv.offer.line', { table: o.table, n: o.n })),
       button(t('recv.offer.place'), 'plus', e => run(e.currentTarget, container.querySelector('.out'), () => offerDialog(group, o, renderTarget)), 'btn-primary'))),
@@ -398,7 +412,8 @@ function cardActions(group) {
   const usual = [
     group.waiting ? linked : null,
     group.public || note.mode === 'echange' ? null : button(t('recv.action.options'), 'settings', () => optionsDialog(group, group.owner, renderTarget)),
-    group.waiting || note.mode === 'echange' || !sentKinds(group).length ? null : button(t('recv.action.restyle'), 'column', e => run(e.currentTarget, container.querySelector('.out'), () => restyleReception(group))),
+    group.waiting || note.mode === 'echange' || !sentKinds(group).length ? null
+      : button(t('recv.action.restyle'), 'column', e => run(e.currentTarget, container.querySelector('.out'), () => restyleReception(group))),
   ];
   const rare = [
     group.waiting ? null : linked,
@@ -565,80 +580,8 @@ async function stopReceiving(group) {
   await renderTarget();
 }
 
-// ---------------------------------------------------------------------------------------------
-// Valeurs en petit tableau, comme dans une vue Grist.
-
-// Texte d'une valeur reçue ou lue dans la destination : liste de choix, date, case à cocher,
-// pièces jointes (noms des fichiers reçus, ou nombre de fichiers ici).
-function cellText(value, type = '') {
-  if (type === 'Attachments' && Array.isArray(value)) return filesText(value);
-  if (Array.isArray(value)) return value[0] === 'L' ? value.slice(1).join(', ') : JSON.stringify(value);
-  if (typeof value === 'boolean') return t(value ? 'common.yes' : 'common.no');
-  if (typeof value === 'number' && /^Date/.test(type)) return dateCell(value, type);
-  return value !== null && typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
-
-// Pièces jointes : noms des fichiers reçus, ou nombre de fichiers ici.
-function filesText(value) {
-  const files = fileList(value);
-  return files.length ? files.map(file => file.name).join(', ') : t('recv.files.count', { n: value.length - (value[0] === 'L' ? 1 : 0) });
-}
-
-// Date (en UTC, comme Grist la garde) ou date et heure dans le fuseau de la colonne ; un fuseau
-// inconnu donne la valeur brute.
-function dateCell(value, type) {
-  const zone = type.startsWith('DateTime:') ? type.slice(9) : 'UTC';
-  try {
-    const date = new Date(value * 1000);
-    return type.startsWith('DateTime') ? date.toLocaleString(LANG, { timeZone: zone }) : date.toLocaleDateString(LANG, { timeZone: 'UTC' });
-  } catch (e) {
-    return String(value);
-  }
-}
-
-const cell = (value, type, kind = '') => {
-  if (isBlank(value)) return el('td', { class: `${kind} mg-blank` }, t('common.blank'));
-  const text = cellText(value, type);
-  return el('td', { class: kind, title: text }, text);
-};
-
-// Valeurs d'une ligne avant ou après un changement (`kind`), sous l'intitulé `heading`.
-const valuesRow = (kind, heading, values, typesOf) => el('tr', { class: `mg-${kind}` }, el('th', { scope: 'row' }, heading),
-  values.map((v, i) => cell(v, typesOf(i))));
-
-// Tête d'un changement (historique, changement à valider) : numéro de ligne, icône, nom, état.
-const changeHead = ({ n, state: change, label }, nTitle = null) => [
-  el('span', { class: 'chg-n', title: nTitle }, n ? String(n) : ''),
-  el('span', { class: 'chg-dot', title: t(`recv.history.${change}`) }, icon(STATE_ICON[change])),
-  el('span', { class: 'chg-label' }, label || '—'),
-  el('span', { class: 'chg-state' }, t(`recv.history.${change}`))];
-
-const miniGrid = (head, rows) => el('div', { class: 'mini-grid-wrap' }, el('table', { class: 'mini-grid' },
-  el('thead', {}, el('tr', {}, head.map(h => el('th', { scope: 'col' }, h)))), el('tbody', {}, rows)));
-
-// Écarts en petit tableau (retouches faites ici, écarts laissés par un refus), une ligne de tableau
-// par cellule, SHOWN au plus. `lines` : [{ n, label, cells: [[colonne reçue, colonne d'ici,
-// valeur d'ici, autre valeur]] }], ou une phrase (`said`) pour une ligne entière, ou pour une
-// colonne entière (`col`). Rend le tableau et ce qu'il montre : lignes de tableau (`rows`) et
-// lignes d'écart (`lines`), pour dire combien restent.
-function diffGrid(lines, { types = {}, labelCol = '', otherHead }) {
-  const said = (text, span) => el('td', { class: 'mg-here', colspan: String(span) }, text);
-  const head = l => [el('td', { class: 'mg-n' }, l.n ? String(l.n) : ''), el('td', { title: l.label }, l.label)];
-  const all = lines.flatMap((l, i) => {
-    if (l.col) return [[i, el('tr', {}, el('td', {}), el('td', {}), el('td', {}, l.col), said(l.said, 2))]];
-    if (l.said) return [[i, el('tr', {}, head(l), said(l.said, 3))]];
-    return l.cells.map(([from, to, here, other]) => [i, el('tr', {}, head(l), el('td', {}, to), cell(here, types[from], 'mg-here'), cell(other, types[from], 'mg-source'))]);
-  });
-  const shown = all.slice(0, SHOWN);
-  const columns = [t('recv.drift.row'), labelCol, t('recv.drift.col'), t('recv.drift.here'), otherHead];
-  return { grid: miniGrid(columns, shown.map(([, tr]) => tr)), rows: shown.length, lines: new Set(shown.map(([i]) => i)).size };
-}
-
-const more = n => (n > 0 ? el('p', { class: 'small' }, t('recv.history.more', { n })) : null);
-
 // Au-delà de FOLD_FROM retouches, le détail se replie (il reste ouvert d'un dessin à l'autre, comme l'historique).
 const FOLD_FROM = 5;
-const fold = (id, summary, content) => el('details', { class: 'fold', open: opened.has(id), ontoggle: keepOpen(id) }, el('summary', {}, summary), content);
 
 // Retouches faites à la main dans une destination : colonnes reçues effacées, cellules qui
 // diffèrent de la dernière version reçue (avec leur numéro de ligne), lignes reçues effacées. Elles
@@ -670,7 +613,9 @@ function matchBlock(group, entry) {
   const { col, repeated, duplicates } = matching;
   const lines = [
     repeated.count ? t('recv.matching.repeated', { n: repeated.count, examples: repeated.samples.map(s => t('recv.matching.repeatedSample', s)).join(' ; ') }) : null,
-    duplicates.count ? brief('recv.matching.duplicates', { n: duplicates.count, examples: duplicates.samples.map(s => t('recv.matching.sample', s)).join(' ; ') }, tableKey(group.journal, entry.table)) : null,
+    duplicates.count
+      ? brief('recv.matching.duplicates', { n: duplicates.count, examples: duplicates.samples.map(s => t('recv.matching.sample', s)).join(' ; ') }, tableKey(group.journal, entry.table))
+      : null,
   ];
   const merge = () => mergeDialog(group, entry, duplicates.count);
   return notice({
@@ -693,7 +638,9 @@ function linksBlock(group, entry) {
   const result = state.results.get(tableKey(group.journal, entry.table)) || {};
   const made = (result.links || []).map(s => ({ ...s, name: `${entry.dest}.${s.to}` }));
   const text = (result.relinkable || []).map(s => ({ ...s, name: `${entry.dest}.${s.to}` }));
-  const done = made.length ? notice({ tone: 'ok', className: 'links-done', title: t('recv.links.done'), lines: [made.map(s => t('recv.links.item', { name: s.name, target: s.target })).join(' · ')] }) : null;
+  const done = made.length
+    ? notice({ tone: 'ok', className: 'links-done', title: t('recv.links.done'), lines: [made.map(s => t('recv.links.item', { name: s.name, target: s.target })).join(' · ')] })
+    : null;
   if (!text.length) return done;
   return [done, notice({
     tone: 'warn', className: 'links-text', title: t('recv.relink.title', { n: text.length, name: text.map(s => s.name).join(', ') }), lines: [t('recv.relink.body', { n: text.length }),
@@ -772,95 +719,4 @@ function gapBlock(group, entry) {
   const lines = result.gaps.map(g => (g.state !== 'modif' || !g.cells.length ? { n: g.n, label: g.label, said: t(`recv.gap.${g.state}`) } : g));
   const { grid, lines: shown } = diffGrid(lines, { types: result.types, labelCol: result.labelCol, otherHead: t('recv.gap.theirs') });
   return notice({ tone: 'info', className: 'drift', title: t('recv.gap.title', { dest: entry.dest, n: total }), lines: [t('recv.gap.body')], body: [grid, more(total - shown)] });
-}
-
-// ---------------------------------------------------------------------------------------------
-// Historique : lignes changées depuis la visite précédente, par table de destination : compteurs
-// par état (ajoutées, modifiées, supprimées, et colonnes ajoutées par la SOURCE), puis les plus
-// récentes (HISTORY_MAX par table), numérotées comme dans la table et nommées par la colonne
-// choisie pour chaque table. Chacune s'ouvre au clic sur son avant et son après. Tout est replié
-// par défaut.
-
-const STATE_ICON = { ajout: 'plus', modif: 'edit', suppression: 'minus', colonne: 'column', renom: 'column', [REFUSED]: 'refuse' };
-const COUNTED = [...STATES, 'colonne', 'renom', REFUSED];
-
-function stateCounts(items) {
-  return el('span', { class: 'history-counts' }, COUNTED.map((st) => {
-    const n = items.filter(c => c.state === st).length;
-    return n ? el('span', { class: `chg chg-${st}` }, icon(STATE_ICON[st]), t(`recv.history.n.${st}`, { n })) : null;
-  }));
-}
-
-function when(at) {
-  const date = new Date(at * 1000);
-  const today = date.toDateString() === new Date().toDateString();
-  return today ? date.toLocaleTimeString(LANG, { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleString(LANG, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-}
-
-function historyRow(c, types, id) {
-  const gone = c.state === 'suppression';
-  const label = c.state === 'colonne' ? t('recv.history.colLabel', { col: c.label }) : c.state === 'renom' ? t('recv.history.renamed', c.rename) : c.label;
-  const line = [
-    changeHead({ ...c, label }, c.n ? t(gone ? 'recv.history.rowGone' : 'recv.history.row', { n: c.n }) : null),
-    el('time', { class: 'chg-time', datetime: new Date(c.at * 1000).toISOString() }, when(c.at))];
-  const rowClass = `chg-row chg-${c.state}`;
-  if (!c.detail) return el('li', { class: `chg-item chg-${c.state}` }, el('div', { class: rowClass }, line));
-  const { cols, before, after } = c.detail;
-  // Un refus montre ce qui est gardé ici et ce qui était proposé.
-  const heading = kind => (c.state === REFUSED ? t(`recv.review.${kind === 'before' ? 'here' : 'proposed'}`) : t(`recv.history.${kind}`));
-  const values = (kind, list) => list && valuesRow(kind, heading(kind), list, i => types[cols[i][0]]);
-  return el('li', { class: `chg-item chg-${c.state}` }, el('details', { open: opened.has(id), ontoggle: keepOpen(id) },
-    el('summary', { class: rowClass }, line),
-    miniGrid(['', ...cols.map(([, to]) => to)], [values('before', before), values('after', after)])));
-}
-
-const historyTable = ({ id, dest, items, types }) => (items.length ? el('section', { class: 'history-table' },
-  el('div', { class: 'history-head' }, el('strong', {}, dest), stateCounts(items)),
-  el('ul', { class: 'history-rows' }, items.slice(0, HISTORY_MAX).map(c => historyRow(c, types, `${id}|${c.key}|${c.at}`))),
-  items.length > HISTORY_MAX ? el('p', { class: 'muted small' }, t('recv.history.more', { n: items.length - HISTORY_MAX })) : null) : null);
-
-function history(group) {
-  const tables = group.note.tables.map((tb) => {
-    const result = state.results.get(tableKey(group.journal, tb.table)) || {};
-    // Une colonne ajoutée par la SOURCE prend place parmi les lignes, à son heure.
-    const columns = (result.added || []).map(a => ({ at: a.at, key: `col:${a.col}`, state: 'colonne', label: a.col, n: null, detail: null }));
-    // Une colonne que la SOURCE a renommée aussi : elle arrive toujours dans la même colonne d'ici.
-    const renamed = (result.renamed || []).map(a => ({ at: a.at, key: `ren:${a.to}`, state: 'renom', label: a.col, rename: { col: a.col, from: a.from, to: a.to }, n: null, detail: null }));
-    const items = [...columns, ...renamed, ...(result.recent || [])].sort((x, y) => y.at - x.at);
-    return { id: tableKey(group.journal, tb.table), dest: tb.dest, items, types: result.types || {} };
-  });
-  const all = tables.flatMap(tb => tb.items);
-  if (!all.length) return el('p', { class: 'muted small' }, t('recv.history.none'));
-  return el('details', { class: 'history', open: opened.has(group.journal), ontoggle: keepOpen(group.journal) },
-    el('summary', {}, el('span', { class: 'history-title' }, t(state.lastVisit ? 'recv.history.since' : 'recv.history.last')), stateCounts(all)),
-    tables.map(historyTable),
-    el('button', { class: 'btn btn-small btn-link', type: 'button', disabled: state.readOnly, onclick: () => labelDialog(group) }, t('recv.label.change')));
-}
-
-// Colonne qui nomme les lignes dans l'historique, par table reçue (notée dans le journal).
-function labelDialog(group) {
-  const pickers = group.note.tables.map((entry) => {
-    const result = state.results.get(tableKey(group.journal, entry.table)) || {};
-    const cols = result.labelCols || [];
-    return { entry, field: pickField({ items: cols.map(c => ({ value: c, label: c })), value: result.labelCol || cols[0], label: entry.dest }) };
-  });
-  const report = el('div', { class: 'report' });
-  const save = async (m) => {
-    await updateJournalNote(group.journal, note => ({
-      ...note, tables: note.tables.map(tb => ({ ...tb, label: (pickers.find(p => p.entry.table === tb.table) || {}).field.value() })),
-    }));
-    m.close();
-    state.results.clear();
-    await consolidateAll();
-  };
-  const chosen = () => JSON.stringify(pickers.map(p => p.field.value()));
-  const initial = chosen();
-  const saveHere = m => run(null, report, () => save(m));
-  openModal({
-    title: t('recv.label.title'), width: 400,
-    body: [el('p', { class: 'small' }, t('recv.label.help')), ...pickers.map(p => el('div', { class: 'dest-row' }, el('span', {}, p.entry.dest), p.field)), report],
-    guard: { save: saveHere, changed: () => chosen() !== initial },
-    buttons: [cancelButton(), { label: t('common.save'), kind: 'btn-primary', onClick: saveHere }],
-  });
 }

@@ -75,7 +75,10 @@ export async function deleteExport(exp) {
 // Effacer l'historique des envois d'un export (et, en Échange, l'avant et les lignes supprimées de ses journaux de retour) :
 // sur demande seulement, après confirmation (voir engine/source/history.js).
 export async function clearHistory(exp) {
-  const body = [el('p', {}, t('send.history.clearBody')), exp.echange && !exp.retour ? el('p', {}, t('send.history.clearBack')) : null, el('p', { class: 'muted small' }, t('send.history.clearLimits'))];
+  const body = [
+    el('p', {}, t('send.history.clearBody')), exp.echange && !exp.retour ? el('p', {}, t('send.history.clearBack')) : null,
+    el('p', { class: 'muted small' }, t('send.history.clearLimits')),
+  ];
   if (!(await confirmDialog({ title: t('send.history.clearTitle', { name: exp.name }), body, confirmLabel: t('send.history.clear') }))) return;
   await clearExportHistory(exp.id);
 }

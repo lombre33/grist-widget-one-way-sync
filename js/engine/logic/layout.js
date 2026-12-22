@@ -53,6 +53,7 @@ export const layoutSent = columns => (Array.isArray(columns) ? columns : []).som
 //   (les autres champs ne bougent pas) ; une colonne à remontrer prend une place de plus, après les autres.
 // `columns` : colonnes envoyées (avec `pos`), `sections` et `fields` : lignes de `_grist_Views_section` et de `_grist_Views_section_field`.
 // Rend `actions` (à appliquer) et `laid` (les colonnes décidées, par identifiant envoyé).
+/** @param {any} schema @param {any} entry @param {any[]} columns @param {{ sections?: any[], fields?: any[], replace?: boolean }} [read] */
 export function planLayout(schema, entry, columns, { sections, fields, replace = false } = {}) {
   const section = modelSection(schema.table(entry.dest), sections);
   if (!section || !Array.isArray(fields)) return { actions: [], laid: [] };

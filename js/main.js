@@ -51,16 +51,19 @@ function showScreen(...nodes) {
   $('main').replaceChildren(...nodes.filter(Boolean));
 }
 
+/** @returns {NodeListOf<HTMLButtonElement>} Les boutons d'onglets de la barre du haut. */
+const tabButtons = () => document.querySelectorAll('[data-tab]');
+
 // Démarrage impossible : ce qu'il faut faire, le réglage d'accès à montrer en images, l'adresse du
 // widget (hors de Grist) ou un bouton pour recharger. Les onglets restent visibles, grisés.
 function showStartProblem(text, { withAddress = false, reload = false, access = false } = {}) {
-  for (const button of document.querySelectorAll('[data-tab]')) button.disabled = true;
+  for (const button of tabButtons()) button.disabled = true;
   showScreen(message('warn', text), access ? accessHelp() : null, withAddress ? copyField(widgetUrl()) : null,
     reload ? el('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, t('start.reload')) : null);
 }
 
 async function select(tab, retry = true) {
-  for (const button of document.querySelectorAll('[data-tab]')) button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+  for (const button of tabButtons()) button.setAttribute('aria-selected', String(button.dataset.tab === tab));
   const view = el('div', { class: 'view' });
   showScreen(view);
   if (tab === 'help') return view.append(tutorialView(el('div', { class: 'form' }, el('p', { class: 'small' }, t('guide.install')), copyField(widgetUrl()))));
@@ -82,7 +85,7 @@ async function select(tab, retry = true) {
 }
 
 // Un onglet que Grist ne laisse pas charger : sa requête n'a pas de réponse lisible (jeton refusé, mandataire ou pare-feu qui bloque
-// ou redirige : sur DINUM, le 11 décembre 2026, `GET …/webhooks` rendait un 302 sans en-tête CORS). Jamais une impasse : ce que cela
+// ou redirige : cas réel, un `GET …/webhooks` qui rend un 302 sans en-tête CORS). Jamais une impasse : ce que cela
 // veut dire, un bouton pour réessayer, une vérification toute seule (onglet Envoyer : la liste des webhooks), ce qui se règle quand
 // même dans Grist (ses réglages ne passent pas par le widget), de quoi lire le code d'état, et le diagnostic à copier.
 function unreachablePanel(tab, view, e) {
@@ -175,7 +178,7 @@ function openSettings() {
       // Langue non retenue (stockage refusé) : le choix revient à la langue en cours.
       radios('lang', t('settings.lang'), [['fr', 'Français'], ['en', 'English']], LANG, (lang, input) => {
         if (writePref('lang', lang)) location.reload();
-        else { input.checked = false; document.querySelector(`input[name="lang"][value="${LANG}"]`).checked = true; }
+        else { input.checked = false; /** @type {HTMLInputElement} */ (document.querySelector(`input[name="lang"][value="${LANG}"]`)).checked = true; }
       }),
       el('h3', {}, t('settings.theme')),
       radios('theme', t('settings.theme'), [['system', t('settings.theme.system')], ['light', t('settings.theme.light')], ['dark', t('settings.theme.dark')]],
@@ -216,7 +219,7 @@ async function start() {
   applyTheme();
   translatePage();
   $('settings').addEventListener('click', openSettings);
-  for (const button of document.querySelectorAll('[data-tab]')) {
+  for (const button of tabButtons()) {
     button.addEventListener('click', () => { picked = button.dataset.tab; if (ready) select(picked); });
   }
 
@@ -261,22 +264,30 @@ async function useOffer(code) {
 let picked = null;
 let ready = false;
 
-// Premier écran : l'onglet choisi, sinon celui du rôle que le document tient déjà, sinon l'accueil.
-async function openFirstScreen() {
-  const schema = await readSchema();
-  const journals = receivedJournals(schema);
+// L'onglet du rôle que le document tient déjà, null s'il n'en tient aucun (l'accueil).
+async function roleTab(schema, journals) {
+  if (wizardAsked('reception')) return 'receive'; // « Accepter une invitation » demandé juste avant le rechargement des règles
+  if (wizardAsked('export') && ownsSync(schema)) return 'send'; // « Nouvel export » demandé juste avant le rechargement des règles
   // Échange dont le formulaire de retour vient d'être publié : l'assistant reprend dans Envoyer.
   // Le journal de retour d'un Échange fait partie de l'envoi : il n'ouvre pas Recevoir.
   const backLink = readSourceNote(schema).invitations.some(inv => inv.journal && !inv.ready);
-  ready = true;
-  if (picked) await select(picked);
-  else if (wizardAsked('reception')) await select('receive'); // « Accepter une invitation » demandé juste avant le rechargement des règles
-  else if (wizardAsked('export') && ownsSync(schema)) await select('send'); // « Nouvel export » demandé juste avant le rechargement des règles
-  else if (!backLink && journals.some(r => !r.note.retour)) await select('receive');
+  if (!backLink && journals.some(r => !r.note.retour)) return 'receive';
   // Une table Synchro sans export (posée par protectSync, puis l'assistant fermé) ne dit pas que ce document envoie : l'accueil.
-  else if ((ownsSync(schema) && readSourceNote(schema).exports.length) || await lostSynchro(schema)) await select('send');
-  else if ((await readLost()).length) await select('receive');
-  else showHome(await isOwnerHere() === false);
+  if ((ownsSync(schema) && readSourceNote(schema).exports.length) || await lostSynchro(schema)) return 'send';
+  return (await readLost()).length ? 'receive' : null;
+}
+
+// Premier écran : l'onglet choisi, sinon celui du rôle que le document tient déjà, sinon l'accueil.
+// Tout ce qui se lit dans Grist passe AVANT `ready` : de là au dessin, plus aucune attente. Vu au parcours complet, serveur
+// chargé : un onglet cliqué pendant ces lectures (la liste des webhooks) était dessiné par son clic, puis recouvert par l'accueil.
+async function openFirstScreen() {
+  const schema = await readSchema();
+  const journals = receivedJournals(schema);
+  const tab = picked || await roleTab(schema, journals);
+  const notOwner = !picked && !tab && await isOwnerHere() === false;
+  ready = true;
+  if (picked || tab) await select(picked || tab);
+  else showHome(notOwner);
   if (journals.length) consolidateAll();
   await showNews(schema, journals);
 }

@@ -31,6 +31,7 @@ import { checkDests } from './dest.js';
 // document qui invite (demandé à Grist, voir shareInfo) : `share` le décrit, et `backCode` est le code de
 // contrôle de l'envoi de retour.
 export async function readInvitation(text) {
+  /** @type {any} Ce que dit le code d'un autre document : contrôlé champ par champ par parseInvitation. */
   const invitation = parseInvitation(text, appVersion());
   const { origin } = await docIdentity();
   if (invitation.mode === 'public' && new URL(invitation.base).origin !== origin) throw new Error('otherInstance');

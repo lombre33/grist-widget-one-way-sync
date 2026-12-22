@@ -32,11 +32,13 @@ export const awaitingPartner = note => note.mode === 'echange' && Boolean(note.r
 // pour les seaux qui ont perdu une clé, { part: { mark, n, t, keys, last } } pour un morceau de
 // liste complète, les deux à la fois, ou { full: [clés] } pour une liste complète d'un seul tenant
 // (« ids:… » : montage 0.4, lien public). null si elle est vide ou illisible.
+/** @returns {{ buckets?: any, part?: { mark: string, n: number, t: number, keys: string[], last: boolean }, full?: string[] } | null} */
 export function parseList(text) {
   const s = String(text || '');
   if (s.startsWith(LIST_PREFIX)) return { full: s.slice(LIST_PREFIX.length).split(' ').filter(Boolean) };
   const list = parseJson(s);
   if (!list || typeof list !== 'object') return null;
+  /** @type {NonNullable<ReturnType<typeof parseList>>} */
   const out = {};
   const buckets = listBuckets(list);
   if (buckets) out.buckets = buckets;
@@ -161,6 +163,7 @@ function readKeys(table, value, limit) {
 // Lignes à ajouter au journal pour une ligne brute lue (`lines` : celles du lot gardées). Un lot
 // sans ligne dont la description des colonnes a changé (`known` : la dernière connue) la garde
 // seule : une liste de choix ou un format changé à la SOURCE part ainsi, sans renvoi des lignes.
+/** @param {any} row @param {{ table?: string, text?: string }} read @param {any[] | null} lines @param {any} [known] */
 function unpackedRows(row, { table, text }, lines, known) {
   const base = { [TABLE_COL]: table, [RECEIVED_COL]: row[RECEIVED_COL] ?? null };
   if (!lines) return text || row[SCHEMA_COL] ? [{ ...base, [LIST_COL]: text, [SCHEMA_COL]: row[SCHEMA_COL] || '' }] : [];
@@ -242,7 +245,7 @@ export function planUnpack(journalRows, journalTable, { exportId = null, max = I
   };
 }
 
-// Deux postes qui déplient en même temps les mêmes lignes reçues en faisaient chacun des versions (audit du 22 décembre : 4 lignes
+// Deux postes qui déplient en même temps les mêmes lignes reçues en feraient chacun des versions (mesuré sans cette garde : 4 lignes
 // sur 84, à onze postes). Le lot du dépliage commence donc par écrire dans chaque ligne reçue qu'il va effacer (`removed`, lues dans
 // `rows`) : Grist refuse le lot entier si l'une d'elles n'existe plus (« non-existent record », vérifié en 1.7.23), donc le second
 // poste n'écrit rien. La valeur écrite doit changer la cellule (Grist laisse passer une mise à jour sans effet sur une ligne
@@ -311,7 +314,8 @@ export function nextGaps({ missing = {}, big = {}, refused = [] }, unpack) {
 // Tables que la SOURCE a mises en attente, d'après un dépliage (`seen` : table -> colonnes absentes chez elle, liste vide quand la
 // table est repartie) : { table: [colonnes] }, les tables refusées ou parties de la note écartées, MAX_TABLES au plus.
 export function nextAbsent(was = {}, seen = {}, tables = []) {
-  const next = new Map(Object.entries(was && typeof was === 'object' && !Array.isArray(was) ? was : {}).filter(([, cols]) => absentColumns(cols).length).map(([table, cols]) => [table, absentColumns(cols)]));
+  const noted = Object.entries(was && typeof was === 'object' && !Array.isArray(was) ? was : {});
+  const next = new Map(noted.filter(([, cols]) => absentColumns(cols).length).map(([table, cols]) => [table, absentColumns(cols)]));
   for (const [table, cols] of Object.entries(seen)) {
     if (absentColumns(cols).length) next.set(table, absentColumns(cols));
     else next.delete(table);

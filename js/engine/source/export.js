@@ -82,15 +82,23 @@ async function noteExport(rules, id, name, extra = {}) {
 // `links` : les colonnes Référence ou Liste de références qui gardent leur lien (ensemble de `refKey`, choix de
 // l'étape Colonnes) ou `true` (toutes les Références qui visent une table de l'export) ; `style` : envoyer la
 // mise en forme des colonnes (en-têtes, règles conditionnelles, monnaie, langue du document), `notes` : leurs
-// descriptions, `autoCols` : envoyer seul les colonnes ajoutées ensuite aux tables (voir new-columns.js), `tableNote` : celle de chaque table, `layout` : l'ordre et les colonnes cachées de la page de chaque table (voir layout.js), `formulas` : leurs formules de colonne, que la CIBLE ne pose que
-// sur le clic d'un propriétaire (cases de l'étape Colonnes, jamais en Échange ; voir column-formulas.js) ; `rules` : règles d'un Échange administré ici ({ ajout, modif,
-// suppression, refus }), ou rien. Rend
+// descriptions, `autoCols` : envoyer seul les colonnes ajoutées ensuite aux tables (voir new-columns.js), `tableNote` : celle de chaque table,
+// `layout` : l'ordre et les colonnes cachées de la page de chaque table (voir layout.js), `formulas` : leurs formules de colonne, que la CIBLE ne
+// pose que sur le clic d'un propriétaire (cases de l'étape Colonnes, jamais en Échange ; voir column-formulas.js) ; `rules` : règles d'un Échange
+// administré ici ({ ajout, modif, suppression, refus }), ou rien. Rend
 // `{ id, name, tables, changed, created }` : `changed` = les tables qu'il faut renvoyer (modification),
 // `created` = l'export tel que l'écran de ses destinataires l'attend (création).
 // `renames` ({ table: { ancien nom: nouveau } }) : colonnes renommées que cet enregistrement suit (voir renames.js) ; une colonne dit les noms
 // qu'elle a portés (`was`), ceux de l'export d'avant compris. `noted` ({ known, refs }) : ce que la note garde des colonnes, quand l'appelant
 // le sait mieux que la règle ordinaire (la réparation d'un renommage).
-export async function saveChosenExport({ exp = null, name, selection, links = false, style = false, notes = false, tableNote = false, layout = false, formulas = false, rules = null, autoCols = false, renames = null, noted = null }) {
+/**
+ * @param {{ exp?: any, name: string, selection: any, links?: boolean | Set<string>, style?: boolean, notes?: boolean, tableNote?: boolean,
+ *   layout?: boolean, formulas?: boolean, rules?: any, autoCols?: boolean, renames?: any, noted?: any }} choice
+ */
+export async function saveChosenExport({
+  exp = null, name, selection, links = false, style = false, notes = false, tableNote = false, layout = false, formulas = false,
+  rules = null, autoCols = false, renames = null, noted = null,
+}) {
   const sends = !exp?.echange;
   if (exp?.echange) await refuseSummaryExchange(selection.map(tb => tb.table));
   const prepared = await prepareTables(selection, links, { style: style && sends, notes: notes && sends, tableNote: tableNote && sends, layout: layout && sends, formulas: formulas && sends });

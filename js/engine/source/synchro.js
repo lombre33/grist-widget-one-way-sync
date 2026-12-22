@@ -5,7 +5,7 @@
 // notés dans la description de sa colonne Synchro_Export : des métadonnées, que le webhook
 // n'envoie pas. Synchro n'a pas de page : elle reste dans « Données source ».
 import {
-  EXPORT_COL, KIND, LIST_COL, LOT_COL, SIG_KEY, RECALC_COL, RESEND_COL, SCHEMA_COL, SYNC_TABLE, TABLE_COL, TRACK_COL, TYPE_COL, columnNote, noteAction, nowS, pool, randomHex,
+  EXPORT_COL, KIND, LIST_COL, LOT_COL, SIG_KEY, RECALC_COL, RESEND_COL, SCHEMA_COL, SYNC_TABLE, TABLE_COL, TRACK_COL, TYPE_COL, columnNote, nowS, pool, randomHex,
 } from '../logic/common.js';
 import { cleanLabel } from '../logic/codes.js';
 import { RECALC_SPEC, majleAction, prepareSourceActions, syncColumns, syncFormulas } from '../logic/formulas.js';
@@ -16,7 +16,7 @@ import { docFormatOf } from '../logic/docformat.js';
 import { keptKeys, readKeys, signText } from '../logic/trust.js';
 import { foreignSync, ownsSync, strayColumns } from '../logic/strays.js';
 import { addEvent, docNameOf, dropDest, identifyHooks, isMemoToken, observeRows, putDest, setDocName, staleDest } from '../logic/notes.js';
-import { apply, docIdentity, fetchRows, listWebhooks, readSchema, renameWebhook, webhookConditions, withLock } from '../port.js';
+import { apply, fetchRows, listWebhooks, readSchema, renameWebhook, webhookConditions, withLock } from '../port.js';
 import { dropPages, isOnPage, removeTechnicalTables } from '../pages.js';
 import { moveNotes } from '../note-move.js';
 import { updateNote } from '../note-keeper.js';

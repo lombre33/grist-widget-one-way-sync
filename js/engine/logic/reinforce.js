@@ -5,7 +5,7 @@
 // Pendant l'échange (la CIBLE a collé le nouveau code, la SOURCE n'a pas encore approuvé sa réponse), l'ancien
 // webhook de la SOURCE envoie toujours sans signature : la CIBLE les accepte jusqu'à la première livraison
 // signée avec la nouvelle clé, 7 jours au plus (`GRACE_S`). Une ligne qui forge un envoi peut passer dans ce
-// délai : c'est le prix de ne rien couper, dit à Antoine le 6 novembre. Passé le délai, l'ancien envoi est
+// délai : c'est le prix, accepté, de ne rien couper (voir SECURITY.md). Passé le délai, l'ancien envoi est
 // refusé comme tout envoi non signé, et la carte dit pourquoi (`expired`).
 //
 // État noté dans la note du journal de la CIBLE (`renf`) :

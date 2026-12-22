@@ -5,7 +5,10 @@ import { VERSION } from '../config.js';
 import { formWhere, linkFigures } from '../form-link.js';
 import { protectSync, syncUnprotected } from '../engine/acl.js';
 import { known } from '../engine/errors.js';
-import { canRelink, checkDestinations, isUnsignedReception, createReception, knownReception, mustCompare, readInvitation, receptionReply, relinkReception, sourceOf, undoReception } from '../engine/target/receive.js';
+import {
+  canRelink, checkDestinations, isUnsignedReception, createReception, knownReception, mustCompare, readInvitation, receptionReply, relinkReception,
+  sourceOf, undoReception,
+} from '../engine/target/receive.js';
 import { sourceLine } from './source-line.js';
 import { confirmFit, confirmNewTables, confirmOutgoing, destField, mappingBlock } from './dest.js';
 import {
@@ -89,7 +92,8 @@ async function showRelink(ctx, known, invitation) {
   const reinforcing = await isUnsignedReception(known);
   const report = el('div', { class: 'report' });
   const relink = async () => showLink(ctx, await relinkReception(known, invitation), message('info', t(reinforcing ? 'recv.relink.renf' : 'recv.relink')));
-  ctx.wizard.show(STEP.dest, [message('info', t(reinforcing ? 'recv.relink.confirm.renf' : 'recv.relink.confirm', { name: known.note.name, journal: known.journal })), sourceFiche(invitation, ctx.origin), report],
+  const asked = message('info', t(reinforcing ? 'recv.relink.confirm.renf' : 'recv.relink.confirm', { name: known.note.name, journal: known.journal }));
+  ctx.wizard.show(STEP.dest, [asked, sourceFiche(invitation, ctx.origin), report],
     [back(() => showCode(ctx)), cancel, { label: t(reinforcing ? 'recv.relink.ok.renf' : 'recv.relink.ok'), kind: 'btn-primary', onClick: () => run(null, report, relink) }]);
 }
 

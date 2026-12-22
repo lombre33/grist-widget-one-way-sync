@@ -1,5 +1,5 @@
-// Dernier filet (audit du 25 novembre 2026) : une erreur qu'aucun code n'a attrapée — un clic dont l'action échoue, une promesse
-// oubliée — ne laisse plus l'écran muet. Elle est dite en tête de page, avec son texte lisible, jusqu'à ce que la personne la ferme.
+// Dernier filet : une erreur qu'aucun code n'a attrapée (un clic dont l'action échoue, une promesse oubliée) ne laisse pas
+// l'écran muet. Elle est dite en tête de page, avec son texte lisible, jusqu'à ce que la personne la ferme.
 // Ce n'est pas la manière de gérer une erreur : les erreurs prévues ont leur message à l'endroit de l'action (`run`), les boucles
 // de fond ont leur propre garde (recopie de la CIBLE, relecture de la SOURCE). Ici, seulement ce qui serait resté sans un mot.
 import { t } from './i18n.js';

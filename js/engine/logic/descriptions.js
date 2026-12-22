@@ -52,7 +52,10 @@ export const withTableNote = (columns, note) => columns.map(({ tdesc, ...c }, i)
 export function sentElements(columns) {
   const list = Array.isArray(columns) ? columns : [];
   const sent = noteSent(list);
-  return [...(list.some(c => c && c.fmt) ? ['style'] : []), ...(sent.notes ? ['notes'] : []), ...(sent.table ? ['table'] : []), ...(layoutSent(list) ? ['layout'] : []), ...(formulasSent(list) ? ['formulas'] : [])];
+  return [
+    ...(list.some(c => c && c.fmt) ? ['style'] : []), ...(sent.notes ? ['notes'] : []), ...(sent.table ? ['table'] : []),
+    ...(layoutSent(list) ? ['layout'] : []), ...(formulasSent(list) ? ['formulas'] : []),
+  ];
 }
 
 // Descriptions à poser dans la destination `entry.dest` (voir la note de l'entrée : `own`, `map`, `described`,

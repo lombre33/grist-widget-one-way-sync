@@ -13,6 +13,7 @@ export const newsSeen = () => readPref('news') === NEWS_VERSION;
 export const markNewsSeen = () => writePref('news', NEWS_VERSION);
 
 // `facts` : { exports, people, invitations, receptions } (voir newsFacts) ; `onGo(tab)` : ouvre l'onglet où se renforce un partage.
+/** @param {{ facts: any, onGo: (tab: string) => void, onClose?: () => void }} options */
 export function openNews({ facts, onGo, onClose }) {
   const steps = [t('news.step.news'), t('news.step.shares')];
   // Vue seulement quand la fenêtre se ferme : si Grist recharge le document au même moment (règles d'accès posées au premier

@@ -83,7 +83,8 @@ export function tableResult({ entry, stats, copyCols, types, links, relinkable, 
   const added = (entry.addedCols || []).filter(a => a.at > (lastVisit || 0));
   const renamed = (entry.renamedCols || []).filter(a => a.at > (lastVisit || 0));
   return {
-    table: entry.table, stats, dest: entry.dest, copyCols, labelCol, labelCols: copyCols.map(([c]) => c), types, links, formulas, structure: structure || null, recent, added, renamed, files, matching: matching || null,
+    table: entry.table, stats, dest: entry.dest, copyCols, labelCol, labelCols: copyCols.map(([c]) => c), types, links, formulas,
+    structure: structure || null, recent, added, renamed, files, matching: matching || null,
     relinkable: (relinkable || []).map(s => ({ from: s.from, to: s.to, list: s.list, target: s.target })),
     ...driftResult(drift, labelCol, dropped), ...reviewResult(pending, gaps, labelCol),
   };

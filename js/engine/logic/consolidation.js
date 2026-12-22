@@ -500,7 +500,10 @@ export function planConsolidation({
   return {
     touched,
     actions: [
-      ...consolidationActions({ destTable, journalTable, copyCols, exchange, deleteCol: ctx.deleteCol, archive: archive && !exchange, uncheck: archived.size > 0 || (archive && !exchange) }, { ...plan, removeIds, listGone, leftGone }),
+      ...consolidationActions(
+        { destTable, journalTable, copyCols, exchange, deleteCol: ctx.deleteCol, archive: archive && !exchange, uncheck: archived.size > 0 || (archive && !exchange) },
+        { ...plan, removeIds, listGone, leftGone },
+      ),
     ],
     stats: plan.stats, gone, attached: plan.attached,
     pending: plan.pending.map(item => ({ ...item, n: numbers.get(item.key) || null })),
@@ -531,8 +534,8 @@ function consolidationContext({ journalRows, copyCols, matchCol, exchange, hub, 
 
 // Les versions pas encore recopiées, de la plus ancienne à la plus récente (date de MajLe, puis ordre d'arrivée dans le
 // journal). Le lot de la SOURCE range ses lignes de la plus récente à la plus ancienne (voir `lotPackLines`) : les ajouter
-// dans l'ordre du journal les rangeait à l'envers dans la destination (Antoine, 18 novembre : Bob, Alice, Henri IV, Jacques
-// à la SOURCE, Jacques, Henri IV, Alice, Bob à la CIBLE). À date égale, l'ordre du lot est gardé : c'est celui de la table.
+// dans l'ordre du journal les rangerait à l'envers dans la destination (Bob, Alice, Henri IV, Jacques à la SOURCE : Jacques,
+// Henri IV, Alice, Bob à la CIBLE). À date égale, l'ordre du lot est gardé : c'est celui de la table.
 const inArrivalOrder = latest => [...latest].filter(([, version]) => !isTrue(version.row[APPLIED_COL]))
   .sort(([, a], [, b]) => compareVersion(a, b));
 

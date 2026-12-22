@@ -10,7 +10,13 @@ Les affirmations marquées « vérifié » ont été essayées dans un vrai Gris
 Ne pas ouvrir de ticket public. Utiliser la VDP de l'État
 (https://vdp.numerique.gouv.fr/p/Send-a-report) ou contacter Grist Factory (grist-factory.fr).
 
-## En bref
+## L'essentiel, en deux pages
+
+Pour qui n'a que dix minutes : ce que le widget peut lire et écrire, qui peut quoi, ce qui est accepté comme risque, ce que
+l'administrateur de l'instance doit régler. Chaque point renvoie à la section qui le détaille ; rien n'est dit ici qui ne soit
+dit, et vérifié, plus bas.
+
+### En bref
 
 - Aucun serveur, aucune dépendance, aucune donnée hors de l'instance Grist : le transport est le
   webhook natif de Grist, d'un document à l'autre de la même instance.
@@ -32,6 +38,77 @@ Ne pas ouvrir de ticket public. Utiliser la VDP de l'État
   de lien public.
 - Sur `grist.numerique.gouv.fr`, les webhooks sont **limités à l'instance** : aucun webhook ne peut
   faire sortir des données vers un autre serveur (voir « Chaîne d'approvisionnement »).
+
+### Ce que le widget peut lire et écrire
+
+Le widget demande l'**accès complet** au document où il est posé, et à lui seul. Il agit avec les droits de la personne qui a la
+page ouverte, jamais plus.
+
+| Où | Ce qu'il lit | Ce qu'il écrit |
+|---|---|---|
+| Document **SOURCE** | Les tables cochées dans un export, leurs colonnes cochées, les fichiers des colonnes Pièces jointes cochées ; la structure du document (tables, colonnes, pages, règles d'accès, webhooks). | Trois colonnes techniques dans chaque table envoyée (`id_sync`, `MajLe`, `RecalculLe`), la table `Synchro`, un webhook par destinataire, ses propres règles d'accès. **Jamais une valeur des tables de la personne** (sauf en Échange, où le document reçoit aussi). |
+| Document **CIBLE** | Le journal de chaque réception, les tables de destination, la structure du document. | Un journal et son formulaire publié par réception, les lignes des tables de destination, les colonnes qu'il y crée, les fichiers reçus, ses propres règles d'accès. Si l'export les envoie : mise en forme et descriptions des colonnes qu'il a créées. Sur un clic seulement : formules reçues, langue du document, table d'état, section du widget sur une autre page. |
+| Navigateur | Ses préférences. | Langue, thème, date de la dernière visite, un identifiant tiré au hasard. Aucune donnée du document, aucun secret. |
+| Réseau | Des requêtes vers l'instance Grist qui affiche le widget, et elle seule (liste écrite dans le code et dans la politique de sécurité de la page). | Sans cookie ni clé d'API : avec le jeton court du document, ou la clé du formulaire de réception. |
+
+Ce qui passe d'un document à l'autre : les valeurs des colonnes cochées, le nom de l'export, des tables et des colonnes, et ce
+que la personne coche en plus (mise en forme, descriptions, ordre des colonnes, texte des formules, fichiers). Ce qui n'est pas
+coché ne quitte pas le document. Le webhook de Grist lit les lignes **sans les règles d'accès** : une colonne cochée part même si
+une règle la cache à certains lecteurs de la SOURCE. Détail : « Surface », « Requêtes réseau », « Flux de données », « Ce que le
+widget écrit et garde ».
+
+### Qui peut quoi
+
+| Qui | Ce qu'il peut faire |
+|---|---|
+| Propriétaire de la SOURCE | Créer un export, brancher ou révoquer un destinataire. Il lit l'adresse d'écriture de chaque réception (elle est dans le webhook). |
+| Éditeur de la SOURCE | Rien dans le widget. Mais Grist lui laisse par défaut modifier la structure du document : il peut alors réécrire les formules de `Synchro`, donc ce qui part. |
+| Éditeur de la CIBLE | Accepter une invitation, recopier, lire le journal (versions reçues, note de la réception). Il peut aussi y écrire. |
+| Propriétaire de la CIBLE | En plus : poser les règles d'accès, un Échange, les tables en lecture seule, les formules reçues. |
+| Lecteur, ou visiteur d'un lien public | Ni `Synchro`, ni les journaux réservés, ni les notes du widget, ni aucune clé. Il lit les tables de destination comme toute autre table, et la table d'état si elle a été créée. |
+| Qui détient la clé d'un formulaire | Ajouter des lignes à ce journal, rien d'autre, et lire la note de ce journal. Sans la clé de signature de la réception, ce qu'il dépose est rejeté. |
+| Un autre destinataire du même export | Rien chez les autres : chacun a sa clé de signature. |
+
+Détail : « Qui peut quoi », « Ce que voit un lecteur ou le lien public », « La clé du formulaire de réception ».
+
+### Ce qui est accepté comme risque
+
+- **La SOURCE fait foi.** Elle écrit dans les tables de destination tout ce que l'export permet, suppressions comprises, sans
+  validation de la CIBLE (qui peut seulement choisir de garder les lignes supprimées, en archive).
+- **Le code du widget a l'accès complet.** Qui peut changer le code servi peut lire et écrire le document de quiconque l'ouvre :
+  galerie de l'instance ou copie figée, voir « Chaîne d'approvisionnement ».
+- **Les éditeurs.** Avec le droit de structure que Grist leur donne par défaut, un éditeur de la SOURCE peut élargir ce qui part,
+  et un éditeur de la CIBLE peut écrire une version dans le journal. Côté SOURCE, le niveau Renforcé le signale ; Grist ne permet pas
+  de l'empêcher sans retirer ce droit aux éditeurs.
+- **La clé du formulaire** est un droit d'ajouter des lignes au journal : le lien du formulaire ne se diffuse jamais. Une
+  réception branchée avant les clés de signature accepte tout ce que cette clé dépose (bouton « Renforcer la sécurité »).
+- **Le code de contrôle fait 6 caractères** : il se compare de vive voix et s'ajoute à la vérification du document chez Grist,
+  il ne la remplace pas.
+- **Les formules reçues** (option décochée d'emblée) sont du Python que Grist exécute : elles ne se posent que sur le clic d'un
+  propriétaire qui les a lues, et la lecture qu'en fait le widget est un garde-fou, pas une preuve.
+- **Un lien public** donne à tout visiteur ce que l'export public envoie ; le widget le refuse quand une règle d'accès cache des
+  lignes ou des colonnes de ces tables.
+- **Un envoi peut se perdre** (file de Grist en mémoire, webhook coupé à la main) : la CIBLE dit ce qui manque à l'arrivée du lot
+  suivant, la SOURCE renvoie sur demande. La recopie dans les tables ne se fait que page du widget ouverte ; page fermée, rien ne se perd.
+- **Ce qui reste lisible sur un document public** : le nom des exports (nom et condition des webhooks), pas leurs destinataires.
+- **Le canal entre deux onglets** du même navigateur, pour l'installation, est audible de toute page servie par la même origine
+  que le widget.
+
+Détail, et les autres : « Risques acceptés ».
+
+### Ce que l'administrateur de l'instance règle
+
+- **Les webhooks** (`ALLOWED_WEBHOOK_DOMAINS`) : l'instance doit s'autoriser elle-même, sans quoi rien ne se branche ; ne rien
+  autoriser de plus large que nécessaire (`*` retire la barrière contre une copie piégée du widget).
+- **L'origine du widget** : l'entrée de la galerie de l'instance, ou une copie figée et relue sur un serveur de l'organisation
+  ([`docs/08-auto-hebergement.md`](docs/08-auto-hebergement.md)).
+- **Le bac à sable des formules** (`GRIST_SANDBOX_FLAVOR`) et la fonction `REQUEST` (`GRIST_ENABLE_REQUEST_FUNCTION`, à laisser
+  désactivée) : ils décident de ce qu'une formule, reçue ou non, peut faire sur le serveur et vers le réseau.
+- **La version de Grist** : 1.7.11 au moins (condition des webhooks, qui isole les exports) ; la 1.7.23 corrige un gel du
+  document que la clé d'un formulaire pouvait provoquer.
+- **La file des webhooks** : sans Redis elle vit en mémoire, un redémarrage du serveur perd les envois en attente.
+- **Ce qui est placé devant Grist** (pare-feu applicatif, mandataire) : une requête ou un envoi qu'il refuse sans en-tête CORS
+  arrive au widget comme une panne de réseau, et un envoi refusé retient les suivants.
 
 ## Surface
 
@@ -574,7 +651,7 @@ Pour un usage en production :
   la politique de `index.html` que les instances Grist utilisées (le pas à pas, illustré :
   [`docs/08-auto-hebergement.md`](docs/08-auto-hebergement.md) ; `tests/unit/instances.test.mjs`
   échoue si la liste du code et celle de la politique ne disent pas la même chose) ;
-- relire le code à chaque mise à jour : environ 15 700 lignes de JavaScript commenté, sans dépendance.
+- relire le code à chaque mise à jour : environ 18 400 lignes de JavaScript commenté, sans dépendance.
 
 **Webhooks limités à l'instance.** Un webhook part du serveur Grist, page fermée : une copie piégée
 du widget, ouverte par un propriétaire, pourrait en créer un vers n'importe quelle adresse que le

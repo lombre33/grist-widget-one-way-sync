@@ -1,11 +1,10 @@
 // Le lien public de Grist, vu de l'onglet Envoyer : relu tout seul, et resté ouvert après qu'on a coupé celui d'un export.
 //
-// Deux faits, vérifiés dans l'écran de la 0.29.0 :
-// 1. Le widget ne lisait le droit du lien public (`publicAccess`) qu'à un affichage complet de l'onglet (ouverture, clic) : la
-//    pastille « Lien public à activer » restait affichée après qu'on avait activé l'accès public dans Partager, jusqu'au
-//    prochain clic. Le rythme du repos (`tickFlows`) ne relisait que les webhooks, et un export public n'a pas de webhook : sans
-//    autre destinataire, rien ne tournait. Ici : quand l'écran dépend de ce droit, il est relu à chaque coup d'œil, et l'onglet
-//    se redessine quand il change.
+// Deux besoins, vérifiés à l'écran :
+// 1. Le droit du lien public (`publicAccess`) change dans Grist (Partager), hors du widget : lu seulement à un affichage complet
+//    de l'onglet, la pastille « Lien public à activer » resterait affichée après l'activation, jusqu'au prochain clic (le rythme du
+//    repos, `tickFlows`, relit les webhooks, et un export public n'en a pas). Quand l'écran dépend de ce droit, il est donc relu à
+//    chaque coup d'œil, et l'onglet se redessine quand il change.
 // 2. « Couper le lien public » retire l'export public du widget, pas le partage public de Grist (Partager, Gérer les
 //    utilisateurs, « Accès public ») : le document reste lisible par lien, le widget gardant sa règle qui cache le reste aux
 //    lecteurs. Le widget le note (`publicCoupe`, dans la note SOURCE) et, tant que Grist dit le document public, l'onglet montre

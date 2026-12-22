@@ -1,8 +1,8 @@
 // CIBLE : comparer deux valeurs de rattachement (colonne commune d'une table qui existait avant la réception, `entry.match`).
 // Deux cellules qui se lisent pareil à l'écran ne sont pas toujours égales octet pour octet : espace insécable, espace ou caractère
 // de largeur nulle collé d'un autre logiciel, accent écrit en deux morceaux (é = e + accent), apostrophe ou tiret typographique,
-// majuscule, nombre écrit en texte. Sans cette tolérance la ligne d'ici n'était pas reconnue et la ligne reçue était **ajoutée en
-// double** (Antoine, 14 décembre : « les valeurs semblent être les mêmes »). La valeur exacte garde la priorité (voir candidatePool) :
+// majuscule, nombre écrit en texte. Sans cette tolérance la ligne d'ici n'est pas reconnue et la ligne reçue est **ajoutée en
+// double**, alors que « les valeurs semblent être les mêmes ». La valeur exacte garde la priorité (voir candidatePool) :
 // la comparaison tolérante n'intervient que pour ce que la comparaison exacte n'a pas trouvé. Les accents comptent (« Eté » n'est
 // pas « Ete »). Logique pure, testée (tests/unit/match-key.test.mjs).
 import { groupBy, isBlank } from './common.js';
@@ -28,8 +28,8 @@ export function matchKey(value) {
   return String(value);
 }
 
-// Rattachement par plusieurs colonnes (audit externe du 22 décembre : deux personnes de même nom, un code qui ne vaut qu'avec son
-// année) : `entry.match` est le nom d'une colonne d'ici (comme avant) ou une liste de MATCH_MAX noms au plus. Une ligne d'ici se
+// Rattachement par plusieurs colonnes (deux personnes de même nom, un code qui ne vaut qu'avec son
+// année) : `entry.match` est le nom d'une colonne d'ici ou une liste de MATCH_MAX noms au plus. Une ligne d'ici se
 // rattache quand **toutes** ces colonnes se lisent comme celles de la ligne reçue ; une ligne dont l'une de ces colonnes est vide
 // ne se rattache à rien (jamais sur une partie de la clé).
 export const MATCH_MAX = 3;

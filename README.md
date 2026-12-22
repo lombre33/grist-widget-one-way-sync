@@ -11,7 +11,7 @@ Sans serveur à héberger, sans dépendance, et seules les colonnes que vous cho
 
 <img src="docs/images/14-cible-historique.png" width="820" alt="Le widget dans le document qui reçoit : l'export « Annuaire » est à jour et liste les lignes ajoutées, modifiées et supprimées depuis la dernière visite">
 
-<sub>Version 0.33.0 · Grist 1.7.11 ou plus récent · licence GPL-3.0 · Grist Factory</sub>
+<sub>Version 0.33.1 · Grist 1.7.11 ou plus récent · licence GPL-3.0 · Grist Factory</sub>
 
 </div>
 
@@ -310,12 +310,13 @@ La liste complète est dans [`docs/06-architecture.md`](docs/06-architecture.md#
 
 ```bash
 npm test                    # logique, textes et images du tutoriel (Node 20+, sans dépendance)
-npm install                 # Playwright, pour le test d'intégration seulement
+npm install                 # Playwright (test d'intégration) et TypeScript (contrôle statique) : outils de développement seulement
+npm run check               # contrôle statique de js/ : TypeScript lit le JavaScript, rien n'est compilé
 tests/e2e/start-grist.sh    # Grist jetable dans Docker
 npm run test:e2e            # parcours complet dans un vrai Grist et un vrai navigateur
 ```
 
-Les deux suites tournent à chaque push.
+Les deux suites et le contrôle statique tournent à chaque push. Le widget lui-même reste sans dépendance ni étape de construction.
 
 ## Licence
 

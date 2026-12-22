@@ -3548,7 +3548,8 @@ try {
     assert.ok(!(await records(bad.doc, '_grist_ACLRules')).some(r => r.memo === OWNER_MEMO), 'Grist a refusé : aucune règle du widget');
     assert.equal((await records(bad.doc, 'Synchro')).length, 0, 'aucune ligne dans Synchro');
     await openWidgetTab(bad.url, 'Envoyer');
-    // Grist recharge parfois le widget juste après le clic sur l'onglet (retour à l'accueil) : on reclique.
+    // Retour à l'accueil juste après le clic sur l'onglet : on reclique. (Longtemps mis sur le compte d'un rechargement de Grist ; c'était
+    // l'accueil du démarrage qui recouvrait l'onglet, corrigé en 0.33.1. Gardé : un vrai rechargement ferait le même effet.)
     const refused = widget().getByText('Les règles d’accès du widget n’ont pas pu être posées');
     for (let i = 0; i < 6 && !(await refused.waitFor({ timeout: 10000 }).then(() => true, () => false)); i++) await pickTab(widget(), 'Envoyer');
     await refused.waitFor({ timeout: 10000 });
@@ -3560,10 +3561,26 @@ try {
     await openWidgetTab(bad.url, 'Envoyer');
     await waitFor(async () => (await records(bad.doc, '_grist_ACLRules')).some(r => r.memo === OWNER_MEMO), 'règles du widget posées une fois la règle corrigée', 60000);
     await rulesSettled(bad.doc);
+    // Un onglet cliqué pendant les dernières lectures du démarrage reste affiché. Ce document a une table Synchro sans export : son premier
+    // écran est l'accueil, choisi après la liste des webhooks (ralentie ici). Vu au parcours complet, serveur chargé : l'accueil recouvrait
+    // l'onglet que la personne venait d'ouvrir, resté marqué (longtemps pris pour un rechargement de Grist).
+    let asked = () => {};
+    const reading = new Promise((resolve) => { asked = resolve; });
+    const slowly = async (route) => { asked(); await new Promise(resolve => setTimeout(resolve, 2500)); await route.continue().catch(() => {}); };
+    await page.route(/\/webhooks\?/, slowly);
+    await openWidget(bad.url);
+    await reading;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await widget().getByRole('tab', { name: 'Envoyer' }).click();
+    await new Promise(resolve => setTimeout(resolve, 15000)); // toutes les lectures ralenties du démarrage sont revenues
+    await page.unroute(/\/webhooks\?/, slowly);
+    assert.equal(await widget().getByText('Que voulez-vous faire dans ce document ?').count(), 0, 'l\'accueil n\'a pas recouvert l\'onglet cliqué pendant le démarrage');
+    assert.equal(await widget().getByRole('tab', { name: 'Envoyer' }).getAttribute('aria-selected'), 'true', 'l\'onglet Envoyer est resté choisi');
+    await widget().getByRole('button', { name: 'Nouvel export', exact: true }).waitFor({ timeout: 60000 });
     // Le document s'est rechargé : une table Synchro sans export n'est pas un rôle, le widget revient à l'accueil.
     await openWidgetTab(bad.url, 'Envoyer');
     assert.equal(await widget().getByText('Les règles d’accès du widget n’ont pas pu être posées').count(), 0, 'l\'avis est parti');
-    // Le serveur est parfois occupé par les étapes d'avant (files de webhooks, grosses tables) : l'onglet se dessine plus tard.
+    // Serveur occupé par les étapes d'avant (files de webhooks, grosses tables) : l'onglet se dessine plus tard.
     await widget().getByRole('button', { name: 'Nouvel export', exact: true }).waitFor({ timeout: 120000 })
       .catch(async (e) => { console.log('écran à ce moment :', JSON.stringify((await widget().locator('body').innerText()).slice(0, 800))); throw e; });
     await newExport('Fiches', 'Net');

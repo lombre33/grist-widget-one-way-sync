@@ -22,8 +22,8 @@ const INTERNAL = new Set(['manualSort', KEY_COL, ORDER_COL, RECALC_COL, DELETE_C
 const dataColumns = cols => cols.filter(c => !INTERNAL.has(c.colId) && !c.colId.startsWith('gristHelper_') && !c.summaryGroup);
 
 // Type sous lequel une colonne part, ou null si elle ne part pas. Une Référence part en texte, un rang
-// (PositionNumber) en nombre, un identifiant de ligne (Id) en entier. Un Blob ne part pas (décision d'Antoine,
-// 12 novembre) : Grist n'écrit des octets dans une colonne Blob par aucune de ses API (seule une formule Python en
+// (PositionNumber) en nombre, un identifiant de ligne (Id) en entier. Un Blob ne part pas, par
+// décision : Grist n'écrit des octets dans une colonne Blob par aucune de ses API (seule une formule Python en
 // fabrique), la CIBLE ne pourrait pas les recevoir fidèlement. Tout type que `SENT_TYPE` ne connaît pas est dans le même cas :
 // avant, une telle colonne cochée rendait l'invitation illisible chez la CIBLE (`codeInvalid`).
 const LIFTED = { PositionNumber: 'Numeric', Id: 'Int' };
@@ -47,7 +47,10 @@ export function exportableColumns(cols, { extras = false, doc = null, notes = fa
   return dataColumns(cols).filter(c => sentType(c.type)).map((c) => {
     const type = sentType(c.type);
     const opts = sourceOptions(c, type, cols, { extras, doc });
-    return { id: c.colId, label: c.label || c.colId, type, source: c.type, visible: c.visible || '', ...(opts ? { opts } : {}), ...(extras ? { fmt: true } : {}), ...(notes ? { desc: cleanNote(c.description) } : {}) };
+    return {
+      id: c.colId, label: c.label || c.colId, type, source: c.type, visible: c.visible || '',
+      ...(opts ? { opts } : {}), ...(extras ? { fmt: true } : {}), ...(notes ? { desc: cleanNote(c.description) } : {}),
+    };
   });
 }
 
@@ -56,6 +59,7 @@ export function exportableColumns(cols, { extras = false, doc = null, notes = fa
 export function sourceOptions(c, type, cols, { extras, doc }) {
   const base = columnOptions(type, c.widgetOptions, { extras });
   if (!extras) return base;
+  /** @type {Record<string, any>} */
   const opts = { ...(base || {}) };
   const rules = sourceRules(c, cols);
   if (rules.length) opts.rules = rules;
@@ -179,7 +183,10 @@ const textExtras = ({ opts, fmt, doc, desc, tdesc, pos, fx, fd }) => ({
 // `was` : les noms que la colonne a portés dans la SOURCE (voir renames.js) ; absent tant qu'elle n'a pas été renommée.
 const columnText = (column, withOpts) => {
   const { id, type, label, source, visible, as, link, list, was } = column;
-  const head = { id, type, label, source, visible, ...(as ? { as } : {}), ...(link ? { link } : {}), ...(link && list === true ? { list: true } : {}), ...(Array.isArray(was) && was.length ? { was } : {}) };
+  const head = {
+    id, type, label, source, visible, ...(as ? { as } : {}), ...(link ? { link } : {}), ...(link && list === true ? { list: true } : {}),
+    ...(Array.isArray(was) && was.length ? { was } : {}),
+  };
   return withOpts ? { ...head, ...textExtras(column) } : head;
 };
 const schemaText = (columns, withOpts = true) => JSON.stringify(columns.map(column => columnText(column, withOpts)));

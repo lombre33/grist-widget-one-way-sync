@@ -4,8 +4,8 @@
 // Le webhook d'un destinataire envoie la ligne entière de Synchro, toutes colonnes comprises, et le
 // journal de la CIBLE refuse toute clé qui n'est pas une de ses colonnes (400 « Invalid column »,
 // qui ne nomme que la première) : une colonne de plus dans Synchro bloque donc tous les envois. Cas
-// vu avec la 0.5.9 : une table nommée Synchro faite à la main pour y poser le widget (colonnes A, B,
-// C de Grist), reprise par le widget, qui n'y retirait rien.
+// réel : une table nommée Synchro faite à la main pour y poser le widget (colonnes A, B,
+// C de Grist), que le widget reprendrait sans rien y retirer.
 import { EXPORT_COL, SYNC_TABLE, isBlank } from './common.js';
 import { conditionExport } from './exports.js';
 import { syncColumns } from './formulas.js';

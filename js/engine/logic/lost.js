@@ -74,7 +74,7 @@ export const renamedSince = (schema, mark, journal) => Boolean(mark) && mark.jou
 
 // Journal qui existe mais dont la note est illisible (colonne `Synchro_Ids` remise à zéro, options effacées ou abîmées) :
 // `receivedJournals` ne le reconnaît plus, donc le widget ne recopie plus rien pour lui, alors que le formulaire reste publié
-// et que la SOURCE continue d'y déposer ses envois sans la moindre erreur (audit du 25 novembre : rien ne le disait). Deux
+// et que la SOURCE continue d'y déposer ses envois sans la moindre erreur. Deux
 // façons de le voir : le partage du formulaire porte la marque d'une réception dont la table est là mais sans note, ou une
 // table au nom d'un journal et à la forme d'un journal (elle a la colonne du type de ligne) n'a pas de note. Rend
 // `[{ journal, name, shares, dests, unreadable: true }]` (même forme que lostReceptions, `dests` : ce que la marque en dit).

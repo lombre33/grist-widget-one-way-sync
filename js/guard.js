@@ -1,9 +1,9 @@
 // Gestionnaires d'événements (clics) dont l'action est asynchrone. (Ni DOM, ni `grist` : testé à part.)
 //
-// Une action qui échoue rend une promesse rejetée, que le gestionnaire d'un clic laisse partir sans la lire. Vérifié (audit du
-// 25 novembre 2026, vrai Grist) : un refus de `grist.docApi` (« Blocked by table structure access rules » pour un éditeur sans
+// Une action qui échoue rend une promesse rejetée, que le gestionnaire d'un clic laisse partir sans la lire. Vérifié dans un
+// vrai Grist : un refus de `grist.docApi` (« Blocked by table structure access rules » pour un éditeur sans
 // droit de structure) ne déclenche PAS l'événement `unhandledrejection` du navigateur, donc un simple écouteur global ne le
-// verrait jamais, et la personne cliquait sur « Arrêter la réception » sans rien lire. Chaque gestionnaire posé par `el`
+// verrait jamais (la personne cliquerait sur « Arrêter la réception » sans rien lire). Chaque gestionnaire posé par `el`
 // (js/ui.js) passe donc par `guarded` : s'il rend une promesse qui échoue, l'erreur est rapportée (filet de js/safety-net.js).
 // Les actions qui ont leur message à l'endroit du bouton (`run` de js/ui.js) ne rejettent jamais : rien ne change pour elles.
 let report = error => console.error(error);

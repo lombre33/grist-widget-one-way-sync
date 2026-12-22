@@ -3,7 +3,7 @@
 Ce dossier crée, lit, écrit et décide ; il ne dessine rien. Les écrans (`js/source/`, `js/target/`, `js/ui.js`…)
 appellent le moteur, jamais l'inverse. Modules ES, sans bibliothèque ni étape de build.
 
-**Version du moteur : `ENGINE_VERSION` dans `version.js`** (l'historique des versions y est aussi). Elle ne suit pas la version de syncPlus : elle
+**Version du moteur : `ENGINE_VERSION` dans `version.js`** (ce que chaque version a changé : `VERSIONS.md`, à côté). Elle ne suit pas la version de syncPlus : elle
 change quand le moteur change ce qu'il attend du port, ce qu'il écrit dans les documents ou le sens d'un champ des
 codes (`CODE_FORMAT`). Majeure : un port, un nom de table ou un format qui ne se lisent plus comme avant.
 
@@ -296,7 +296,7 @@ Antoine, après la carte « Combien de temps garder les valeurs d'une ligne supp
 - **`cleanJournal(journal)`** (`target/clean.js`, sous le verrou `gristsync-consolidation`) rend `{ before, values }` (ou `null` si ce n'est pas une réception) :
   vide `Sync_Avant` des versions d'ajout, de modification et de suppression (l'avant des modifications, le numéro des lignes supprimées), vide
   `Synchro_Donnees` de la dernière version d'une clé supprimée ou partie (`cleanPlan` de `logic/clean.js`), **rescelle** ces lignes avec la clé de
-  signature de l'export (`sealing` de `target/loop.js`, sans quoi le passage suivant les prendrait pour forgées), et note `histo` (secondes) dans la note du
+  signature de l'export (`sealing` de `target/unpack.js`, sans quoi le passage suivant les prendrait pour forgées), et note `histo` (secondes) dans la note du
   journal : `tableResult` ne montre dans l'historique que ce qui est arrivé après `max(dernière visite, histo)`. La clé, l'heure, la case Supprime et l'état
   d'une version restent : elles décident encore de ce qui est recopié (une version en retard ne ressuscite pas une ligne). **Rien n'est vidé** en Échange
   (les valeurs d'une ligne cochée Supprime servent à comparer) ni pour un changement `refus` (l'avant sert à le corriger).
@@ -489,7 +489,7 @@ l'hôte ne les demande pas (la table) ou que le port ne sait pas lire quelques l
   dates ne bougent ni au rechargement du document ni pour une écriture ailleurs ; le dépliage (qui retire la ligne reçue et ajoute ses versions)
   ne redate pas l'arrivée. L'heure vient de `time.time()` : une formule qui appelle `NOW()` serait recalculée toutes les heures. Coût mesuré
   (`tests/e2e/tools/probe-status-cost.mjs`, journal de 5 000 lignes) : arrivée 11 ms sans la table, 12 ms avec ; recopie 9 ms, puis 11 ms.
-- **Page en arrière-plan** (`dueHidden`, `HIDDEN_MS` = 60 s, `target/loop.js`) : avant, une page cachée (autre onglet du navigateur au premier
+- **Page en arrière-plan** (`dueHidden`, `HIDDEN_MS` = 60 s, `target/due.js`) : avant, une page cachée (autre onglet du navigateur au premier
   plan) ne recopiait rien. Elle reste maintenant **en secours** : une fois par minute, le coup d'œil sur la plus récente ligne ouverte de chaque
   journal (une ligne), toujours patient (`patientFor`) : elle ne passe que si une ligne reçue attend depuis une minute (`TAKEOVER_MS`), quinze
   secondes pour une version dépliée (`WAIT_MS`), sans qu'une page visible s'en soit chargée. Ni passage de routine, ni lien public, ni écran refait

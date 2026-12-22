@@ -217,3 +217,10 @@ test('le port de syncPlus a la forme que le moteur demande', async () => {
 test('la version du moteur est un numéro', () => {
   assert.match(engine.ENGINE_VERSION, /^\d+\.\d+\.\d+$/);
 });
+
+test('le journal des versions du moteur commence par la version en cours', () => {
+  const log = readFileSync(join(ENGINE, 'VERSIONS.md'), 'utf8');
+  const versions = [...log.matchAll(/^## (\d+\.\d+\.\d+)/gm)].map(m => m[1]);
+  assert.equal(versions[0], engine.ENGINE_VERSION, 'une version du moteur a son entrée, en tête de VERSIONS.md');
+  assert.equal(new Set(versions).size, versions.length, 'une entrée par version');
+});

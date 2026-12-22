@@ -150,7 +150,7 @@ export function parseJson(text, fallback = null) {
 // Il est dans les **options** de la colonne (`widgetOptions`, clé `NOTE_KEY`), pas dans sa
 // description : pour un lecteur qui n'a pas le droit de lire la colonne, Grist vide ses options
 // (`CensorshipInfo`, vérifié sur Grist 1.7.22) mais laisse sa description, que `_grist_Tables_column`
-// rendait en clair au lien public. Depuis le moteur 3.0.0. Une note d'avant (dans la description)
+// rend en clair au lien public. Une note d'avant le moteur 3.0.0 (dans la description)
 // est encore lue tant qu'elle n'a pas été déplacée (voir legacyNoteActions, logic/note-store.js).
 // `columnNote` rend la note (null si la colonne manque, ou si la note est vide ou illisible) ;
 // `noteAction` est l'action qui l'écrit (null l'efface) : elle garde les autres clés des options et

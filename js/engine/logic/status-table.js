@@ -75,6 +75,7 @@ export const stateFormula = texts => [
 ].join('\n');
 
 // Colonnes de la table à sa création. `texts` : libellés et états ; `zone` : fuseau du document ; `format` : écriture des dates.
+/** @param {string[]} journals @param {{ texts: any, zone?: string, format?: { date?: string, time?: string } }} options */
 export function statusColumns(journals, { texts, zone = 'UTC', format = {} }) {
   const date = { widget: 'TextBox', dateFormat: format.date || 'YYYY-MM-DD', timeFormat: format.time || 'HH:mm', isCustomDateFormat: false, isCustomTimeFormat: false, alignment: 'left' };
   const stamp = (id, part, label) => ({ id, type: `DateTime:${zone}`, isFormula: true, formula: dateFormula(part), label, widgetOptions: JSON.stringify(date) });
