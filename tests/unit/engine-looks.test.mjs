@@ -404,6 +404,23 @@ test('un passage trouve le travail d\'un autre poste : la page qui ne dépliait 
   }
 });
 
+test('la ligne d\'essai du lien n\'est pas le travail d\'un autre poste : le premier envoi est déplié sans attendre', async () => {
+  const { doc } = await openPage();
+  try {
+    forgetJournal(JOURNAL);
+    await ticks(1); // une page qui vient d'ouvrir, et n'a rien déplié elle-même
+    // « Tester le lien » pose par le formulaire une ligne qui n'est ni reçue ni dépliée (voir form-link.js).
+    doc.addRow(JOURNAL, { [KEY_COL]: '', Sync_Auteur: 'a1b2c3d4', [RECEIVED_COL]: doc.now() });
+    doc.tick(1);
+    dropLot(doc, alice('Paris'));
+    await ticks(1);
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Paris'], 'l\'envoi est recopié au premier coup d\'œil');
+    assert.equal(doc.rows(JOURNAL).filter(r => r[TYPE_COL] === KIND.lot).length, 0, 'et déplié');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test('deux postes dépliaient chacun de leur côté : celui qui revoit le travail de l\'autre deux passages de suite se retire', async () => {
   const { doc } = await openPage(); // cette page vient de déplier : elle travaille
   const other = otherPage(doc);

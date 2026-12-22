@@ -443,16 +443,18 @@ const roleOf = (journal) => {
 
 // Un autre poste déplie-t-il ce journal ? Oui si le journal porte des lignes dépliées plus récentes que tout ce que le passage
 // précédent de cette page a laissé (elle ne les a donc pas écrites), au sceau juste quand il y a une clé : une ligne posée par la clé
-// du formulaire ne passe pas pour le travail d'un poste. Vrai : cette page lui laisse le pas (voir yieldStep), et le passage ne
-// déplie rien. Un passage demandé par la personne, ou qui reprend une ligne que personne n'a prise, ne laisse le pas à personne.
+// du formulaire ne passe pas pour le travail d'un poste, la ligne d'essai du lien non plus (ni reçue ni dépliée : prise pour le
+// travail d'un autre, elle faisait attendre une minute le tout premier envoi). Les sceaux sont vérifiés à part (`checkSeals` oublie
+// ceux des lignes qu'on ne lui montre pas). Vrai : cette page lui laisse le pas (voir yieldStep), et le passage ne déplie rien. Un
+// passage demandé par la personne, ou qui reprend une ligne que personne n'a prise, ne laisse le pas à personne.
 async function otherWorks(journal, note, rows, seal) {
   const known = looks.known.get(journal);
   const taken = looks.forced.delete(journal);
   // Reprise d'une ligne que personne n'a traitée dans les temps : cette page ne compte plus sur un autre poste.
   if (taken) looks.yields.delete(journal);
   const forced = looks.forcedAll || taken || looks.seats.get(journal) === 'front';
-  const beyond = known ? rows.filter(row => !isRaw(row) && row.id > known.topId) : [];
-  const foreign = beyond.length > 0 && (await trusted(journal, note, beyond, seal)).rows.length > 0;
+  const beyond = known ? rows.filter(row => isUnpacked(row) && row.id > known.topId) : [];
+  const foreign = beyond.length > 0 && (!seal || (await checkSeals(beyond, note.export, seal)).kept.length > 0);
   const role = roleOf(journal);
   const { yields, strikes } = yieldStep({ foreign, held: role.held, strikes: role.strikes, forced });
   role.strikes = strikes;
