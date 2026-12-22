@@ -426,12 +426,48 @@ minutes ; le coup d'œil sur un envoi qui attend rend cette ligne entière (250 
 Essais : `tests/unit/engine-looks.test.mjs` (page qui ne peut pas comparer), `engine-looks-compare.test.mjs` (page qui compare), et le scénario
 `plusieursPersonnes` de `tests/e2e/charge.mjs` (un propriétaire et N invités sur une même CIBLE, octets lus et actions de l'historique).
 
+## Notes écrites par deux postes (5.9.0)
+
+Le moteur garde ce qu'il sait dans deux notes : celle de la SOURCE (options de `Synchro_Export` : exports, invitations, pauses, historique) et celle
+de chaque journal (options de `Synchro_Ids` : destinations, options de la réception, ce qui manque). Une note se lit, se change et s'écrit **en
+entier**. Deux postes qui l'écrivent au même instant : la seconde écriture, partie d'une note lue avant la première, l'efface (un choix d'« Options »,
+une table rangée ou refusée, une pause, une invitation). Grist n'a pas d'écriture « seulement si rien n'a changé » pour une note : la garde des tables
+de données (`unchangedGuard`) y est refusée (vérifié en 1.7.23 : « Can only combine AddOrUpdateRecord and BulkAddOrUpdateRecord with simple data
+changes »), et une ligne témoin ne peut vivre ni dans un journal (le ménage l'efface) ni dans `Synchro` (le webhook l'enverrait).
+
+- **Marque** (`logic/note-guard.js`) : une écriture qui compte laisse une marque (huit caractères hexadécimaux tirés au hasard) en tête de la clé
+  `ecrit` de la note (`WRITES_KEY`, les huit dernières marques). Une écriture faite par-dessus une note lue **après** la marque la reprend avec le
+  reste (chaque changement garde les clés qu'il ne connaît pas, y compris dans une version d'avant) : une marque absente dit donc une note lue
+  **avant** elle.
+- **Relecture** (`note-keeper.js`, `updateNote(place, change, { sure })`) : la page relit la note 1,5 s puis 10 s après son écriture (`CHECKS_MS`).
+  Sa marque n'y est plus : le changement est refait sur la note du moment, et se vérifie à son tour (trois fois au plus, `TRIES`). Plusieurs
+  changements de la page effacés ensemble sont refaits dans leur ordre, en une écriture : le dernier choix de la personne reste le dernier.
+  `change` reçoit la note et rend la nouvelle ; il doit pouvoir être **rejoué plus tard sur une autre note** : il dit ce qu'il veut y voir
+  (`n => ({ ...n, archive: true })`), jamais ce qu'elle doit valoir en entier.
+- **Deux sortes d'écritures** : `updateSourceNote(change)` et `updateJournalNote(journal, change)` marquent et vérifient (un choix de la personne,
+  une invitation, une pause, une table rangée, un avis levé) ; avec `{ light: true }`, l'écriture se fait comme avant, sans marque ni relecture : c'est
+  ce que le passage suivant recalcule de toute façon (ce qui manque, le bilan, le sceau, les fiches des tables, le suivi des fichiers envoyés, une
+  observation du nombre de lignes), et le rejouer plus tard remettrait une valeur périmée. Un nouvel appel du moteur choisit : « la personne
+  l'a-t-elle décidé ? » marque ; « un passage le recalcule ? » `light`.
+- Entre les onglets d'un même navigateur, un verrou par note (`gristsync-source-note`, `gristsync-journal-note`) ; entre deux postes, rien ne retient
+  l'autre : le changement est **remis après coup**.
+
+**Limites, dites** : pendant 1,5 à 10 s, la note peut ne pas porter le choix de la personne (son écran l'a déjà pris) ; le changement n'est pas remis
+si la page se ferme avant la relecture, ni si l'écriture de l'autre poste arrive après la dernière relecture (elle serait partie d'une note lue plus
+de dix secondes avant) ; deux postes qui changent la **même** clé : le dernier qui se vérifie l'emporte. Pour un hôte : rien à faire ; `portNow()`
+arrête une relecture quand le port a changé (autre document). Pour un essai : `setNoteChecks([])` (aucune relecture) ou d'autres délais, et
+`await noteChecks()` pour attendre la fin des relectures en cours. Essais : `tests/unit/note-guard.test.mjs`, `engine-note-keeper.test.mjs` (deux
+postes sur un Grist en mémoire), et le cas `noteEcrasee` de `tests/e2e/silencieux.mjs` (vrai Grist : une option cochée, effacée 100 ms plus tard par
+l'écriture d'un autre poste, revient en moins de 4 s et l'écriture de l'autre poste est gardée).
+
 ## Ce que le moteur écrit dans un document
 
 - SOURCE : la table `<préfixe>Synchro` (une seule table technique), les colonnes `id_sync`, `MajLe`, `RecalculLe` de
   chaque table envoyée, des webhooks (via le port), des règles d'accès dont le mémo commence par « Synchro : ».
 - CIBLE : une table `<préfixe>Journal_<export>` par réception avec sa page et son formulaire, les tables de destination
   (colonne `id_sync`), des règles d'accès, des pièces jointes.
+- Notes (options de `Synchro_Export`, de `Synchro_Ids` d'un journal, de `id_sync` d'une table reçue) : depuis la 5.9.0, les deux premières
+  portent la clé `ecrit` (marques des dernières écritures, sans secret ni donnée).
 - Tables internes lues ou écrites : `_grist_Tables`, `_grist_Tables_column`, `_grist_Views`, `_grist_Views_section`,
   `_grist_Views_section_field`, `_grist_Pages`, `_grist_Shares`, `_grist_ACLResources`, `_grist_ACLRules`,
   `_grist_Attachments`, `_grist_DocInfo` (lue ; écrite seulement par `alignDocFormat`, sur un geste d'un propriétaire).

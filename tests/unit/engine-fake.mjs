@@ -5,6 +5,7 @@
 // (engine/port.js) qui n'a rien de commun avec celui de syncPlus.
 import { schemaFrom } from '../../js/engine/logic/schema.js';
 import { parseWebhookUrl } from '../../js/engine/logic/codes.js';
+import { setNoteChecks } from '../../js/engine/note-keeper.js';
 
 export function fakeDoc({ docId = 'abcdefghijkl', email = 'test@fake.local', name = 'Document d\'essai', locale = 'en-US', currency = '' } = {}) {
   const tables = new Map(); // tableId -> { id, columns: [{ id, colId, ... }], rows: [{ id, ... }], next }
@@ -285,7 +286,10 @@ const TEAM = '/o/equipe';
 // hors du document (webhooks et formulaires publiés) ; avec, voir fakeWorld.
 // `compare` : Grist dit ce qui a changé (docChanges), comme à qui peut lire tout le document ; sinon il refuse, comme à un éditeur.
 // `pick` : la lecture de quelques lignes (pickRows) répond ; faux : le port ne l'a pas (un port d'avant).
-export function fakePort(doc, { owner = true, world = null, compare = false, pick = true } = {}) {
+// `noteChecks` : délais (ms) des relectures d'une note après une écriture qui compte (note-keeper.js) ; aucune par défaut, pour
+// qu'une relecture ne tombe pas au milieu de l'essai suivant (un essai qui les veut donne `[0, 0]` et attend `noteChecks()`).
+export function fakePort(doc, { owner = true, world = null, compare = false, pick = true, noteChecks = [] } = {}) {
+  setNoteChecks(noteChecks);
   const prefs = new Map();
   const unsupported = name => async () => { throw new Error(`fake : ${name} n'est pas gérée`); };
   const abroad = world ? world.hooksOf(doc) : null;

@@ -388,7 +388,27 @@
 //         dans l'action qui la retire (sans trace : la ligne part dans le même lot). Port (hors la fonction facultative), tables, codes
 //         (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés (`formulas-golden` vert). Un hôte dont le port ne vient pas de
 //         `createRestPort` garde le rythme d'avant tant qu'il ne donne pas `pickRows`.
-export const ENGINE_VERSION = '5.8.0';
+// 5.9.0 (22 décembre 2026, audit externe, lot 3 : notes écrites par deux postes) :
+//         une note du widget (note SOURCE dans `Synchro_Export`, note d'un journal dans `Synchro_Ids`) se lit, se change et s'écrit en entier :
+//         deux postes qui l'écrivaient au même instant se l'effaçaient (un choix d'« Options », une table rangée ou refusée, une pause, une
+//         invitation). Grist n'a pas d'écriture « seulement si rien n'a changé » sur une note (vérifié en 1.7.23 : un lot qui mêle
+//         `BulkAddOrUpdateRecord` et une écriture de `_grist_Tables_column` est refusé, « Can only combine AddOrUpdateRecord and
+//         BulkAddOrUpdateRecord with simple data changes »). Donc : (1) **marque** : une écriture qui compte laisse quatre à seize caractères
+//         hexadécimaux en tête de la clé `ecrit` de la note (`WRITES_KEY`, les huit dernières, `logic/note-guard.js` : `stamp`, `holds`,
+//         `writesOf`) ; (2) **relecture** (`note-keeper.js`, `updateNote(place, change, { sure })`) : la page relit la note 1,5 s puis 10 s après
+//         (`CHECKS_MS`) ; sa marque absente dit qu'un autre poste a écrit par-dessus sans l'avoir lue, et le changement est refait sur la note
+//         du moment (trois fois au plus, `TRIES` ; plusieurs changements effacés ensemble sont refaits dans leur ordre, en une écriture).
+//         `updateSourceNote(change, { light })` et `updateJournalNote(journal, change, { light })` passent par là : `light` pour ce que le
+//         passage suivant recalcule de toute façon (ce qui manque, le bilan, le sceau, les fiches des tables, le suivi des fichiers, une
+//         observation), écrit comme avant, sans marque ni relecture (le rejouer remettrait une valeur périmée). `updateJournalNote` prend
+//         aussi le verrou `gristsync-journal-note` entre les onglets du navigateur. `portNow()` (`port.js`) : le port du moment, pour qu'une
+//         relecture remise à plus tard ne parle pas à un autre document. `setNoteChecks`, `noteChecks` : pour les essais.
+//         **Ce qui est écrit de plus dans un document : la clé `ecrit` des deux notes** (aucun secret, aucune donnée ; une version d'avant la
+//         garde sans la lire, parce que chaque changement garde les clés qu'il ne connaît pas). Limites : l'autre poste n'est pas retenu, le
+//         changement est remis après coup (1,5 s à 10 s) ; il ne l'est pas si la page se ferme avant la relecture, ni si l'écriture de
+//         l'autre poste arrive après la dernière relecture. Port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro`
+//         inchangés (`formulas-golden` vert).
+export const ENGINE_VERSION = '5.9.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

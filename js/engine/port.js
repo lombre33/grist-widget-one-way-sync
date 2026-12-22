@@ -50,6 +50,10 @@ export function setPort(next) {
   port = next;
 }
 
+// Le port du moment : un travail remis à plus tard (la relecture d'une note, voir note-keeper.js) s'assure par là qu'il parle
+// encore au même document.
+export const portNow = () => port;
+
 const current = () => {
   if (!port) throw new Error('port non branché (startEngine)');
   return port;

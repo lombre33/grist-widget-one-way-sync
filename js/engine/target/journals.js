@@ -7,9 +7,10 @@ import {
   APPLIED_COL, AUTHOR_COL, BEFORE_COL, DATA_COL, DELETE_COL, KEY_COL, MISSING_COL, ORDER_COL, RECEIVED_COL, SEAL_COL, STATE_COL,
 } from '../logic/common.js';
 import { syncColumns } from '../logic/formulas.js';
-import { addDestColumnsActions, dropKeyActions, journalNote, journalNoteAction, storeKeyActions } from '../logic/received.js';
+import { addDestColumnsActions, dropKeyActions, journalNote, journalNoteAction, listColumn, storeKeyActions } from '../logic/received.js';
 import { apply, readSchema } from '../port.js';
 import { dropPages, hideColumn } from '../pages.js';
+import { updateNote } from '../note-keeper.js';
 
 // Colonnes du journal : celles de la table Synchro (le webhook envoie chaque ligne entière), puis
 // les colonnes des lignes dépliées et leurs marques (clé, date, suppression, bloc des colonnes ;
@@ -62,11 +63,18 @@ export async function prepareDest({ dest, columns, map = {} }) {
   await hideColumn(dest, KEY_COL);
 }
 
-// Note d'un journal relue, changée par `change` (qui rend la nouvelle note), puis écrite. Rend la
-// note écrite.
-export async function updateJournalNote(journal, change) {
-  const schema = await readSchema();
-  const note = change(journalNote(schema, journal));
-  await apply([journalNoteAction(schema, journal, note)]);
+// Note d'un journal relue, changée par `change` (qui rend la nouvelle note), puis écrite : une à la fois entre les onglets du
+// navigateur. Rend la note écrite. Un choix de la personne (options, table rangée ou refusée, avis levé) laisse sa marque et se
+// vérifie un peu plus tard, car un autre poste peut écrire par-dessus (voir note-keeper.js) ; `light` : ce qu'un passage de
+// recopie recalcule de toute façon (ce qui manque, le bilan, ses marques), écrit comme avant.
+const journalPlace = journal => ({
+  key: `journal:${journal}`,
+  lock: 'gristsync-journal-note',
+  column: schema => listColumn(schema, journal),
+  note: schema => journalNote(schema, journal),
+});
+export async function updateJournalNote(journal, change, { light = false } = {}) {
+  const note = await updateNote(journalPlace(journal), change, { sure: !light });
+  if (note === undefined) throw new Error(`journal introuvable : ${journal}`);
   return note;
 }

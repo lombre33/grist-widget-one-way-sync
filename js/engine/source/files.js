@@ -25,7 +25,8 @@ async function fileRows() {
   return rows || (await fetchRows(SYNC_TABLE)).filter(r => r[TYPE_COL] === KIND.files);
 }
 
-const saveTracking = change => updateSourceNote(note => setFiles(note, change({ ...(note.fichiers || {}) })));
+// Suivi des fichiers envoyés : écrit à chaque fichier, et sans dommage s'il se perd (le fichier repart, le destinataire le reconnaît).
+const saveTracking = change => updateSourceNote(note => setFiles(note, change({ ...(note.fichiers || {}) })), { light: true });
 // Suivi d'export écrit en gardant ce que la CIBLE y a noté entre-temps (voir mergeHeld) ; `entries` :
 // { export: suivi }. Avec `only`, les autres exports de la note restent tels quels ; sinon la note ne garde
 // que ceux-là.

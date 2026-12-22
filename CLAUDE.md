@@ -408,7 +408,34 @@ Lu dans le code compilé des images Docker 1.7.22 et 1.7.23 (`docker cp <contene
 - **Essais, dans un vrai Grist 1.7.23** : parcours e2e complet vert (99 étapes, étape Protection comprise, environ 28 minutes sur 4 cœurs) ; `betises.mjs` `editeurSource,editeurCible,lecteurSource,lecteurCible` (le webhook arrive avec des éditeurs et lecteurs connectés, aucune erreur en console) ; `probe-surfaces.mjs` (223 routes refusées sur 415, comme avant) ; sondes jetables comparées 1.7.22 contre 1.7.23 (`apply` par un éditeur avec et sans droit de structure, éditeur sans lecture d'une colonne) : identiques aux trois tables ci-dessus près ; un éditeur sans droit de structure qui ouvre le widget de la CIBLE reçoit modification, ajout et suppression en 3 à 9 s, sur les deux versions. Non vérifié : DINUM lui-même (pare-feu et réglages de l'instance).
 - La branche V1 de la copie de structure (`claude/project-thread-wwc7x7`) utilise les mêmes actions : même verdict.
 
-## État : V0.31.8 (22 décembre 2026, audit externe, lots 2 et 5 : plusieurs postes sur la même CIBLE, écrans)
+## État : V0.31.9 (22 décembre 2026, audit externe, lot 3 : une note écrite par deux postes ne perd plus un choix)
+
+V0.31.9 (suite de l'audit externe, constat M2 ; même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). **Moteur 5.9.0** (mineure : rien d'ajouté ni de retiré au port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro`
+inchangés, `formulas-golden` vert ; **une clé de plus dans les deux notes, `ecrit`** ; dit dans `GFS-ETAT.md`). Mode d'emploi : `js/engine/README.md`, « Notes écrites par deux postes ».
+- **Ce que c'était** : la note de la SOURCE (options de `Synchro_Export`) et celle de chaque journal (options de `Synchro_Ids`) se lisent, se changent et s'écrivent **en entier**. Deux postes qui écrivent au même instant : le second, parti d'une note lue
+  avant l'écriture du premier, l'efface. Perdus ainsi, sans un mot : une option de réception (archive, lecture seule, « appliquer automatiquement »), une table rangée ou refusée, un avis levé, une pause, une invitation. Le passage de recopie d'un autre
+  poste suffit (il écrit la note du journal à chaque passage qui change ce qui manque ou le bilan).
+- **Fait vérifié dans Grist 1.7.23, à ne pas redécouvrir** : pas d'écriture « seulement si rien n'a changé » pour une note. La garde des tables de données (`unchangedGuard`, 0.31.6) y est refusée : un lot qui mêle `BulkAddOrUpdateRecord` et une
+  écriture de `_grist_Tables_column` rend « Can only combine AddOrUpdateRecord and BulkAddOrUpdateRecord with simple data changes ». Une ligne témoin ne peut vivre ni dans un journal (le ménage l'efface) ni dans `Synchro` (le webhook l'enverrait).
+- **Marque et relecture** (`js/engine/logic/note-guard.js` : `WRITES_KEY` = `ecrit`, `WRITES_KEPT` = 8, `stamp`, `holds`, `writesOf` ; `js/engine/note-keeper.js` : `updateNote(place, change, { sure })`, `CHECKS_MS` = 1,5 s puis 10 s, `TRIES` = 3) : une
+  écriture qui compte laisse une marque (huit caractères hexadécimaux au hasard) en tête de `ecrit` ; une écriture faite par-dessus une note lue **après** la marque la reprend avec le reste (chaque changement garde les clés qu'il ne connaît pas, version
+  d'avant comprise), donc **une marque absente dit une note lue avant elle** : la page refait son changement sur la note du moment, et se vérifie à son tour. Plusieurs changements effacés ensemble sont refaits dans leur ordre, en une écriture ; un choix
+  plus ancien n'est pas refait par-dessus un choix plus récent du même réglage ; le port a changé (autre document) : la relecture est laissée (`portNow()`).
+- **Deux sortes d'écritures** : `updateSourceNote(change)` et `updateJournalNote(journal, change)` marquent et vérifient ; `{ light: true }` écrit comme avant, sans marque ni relecture, pour ce que le passage suivant recalcule (ce qui manque, bilan, sceau,
+  fiches des tables, fin d'un renforcement, arrivées suspectes, suivi des fichiers envoyés, observation du nombre de lignes, référence des colonnes connues, lien public oublié, miroirs `reserved` et `verrou` des règles) : le rejouer plus tard remettrait une
+  valeur périmée. **Règle pour un nouvel appel** : la personne l'a décidé, on marque ; un passage le recalcule, `light`. Un `change` dit ce qu'il veut voir dans la note (`n => ({ ...n, archive: true })`), jamais la note entière : il doit pouvoir être rejoué.
+  `updateJournalNote` prend aussi un verrou entre les onglets (`gristsync-journal-note`) et lève « journal introuvable » si le journal n'existe plus.
+- **Limites dites** : l'autre poste n'est pas retenu, le choix est remis **après coup** (1,5 à 10 s pendant lesquelles la note ne le porte pas ; l'écran de la personne l'a déjà pris) ; il n'est pas remis si la page se ferme avant la relecture, ni si
+  l'écriture de l'autre poste arrive après la dernière relecture ; deux postes qui changent la même clé : le dernier qui se vérifie l'emporte ; qui peut écrire la note peut en retirer les marques et faire rejouer à une page ses derniers changements (rien
+  qu'il ne pouvait déjà écrire, dit dans `SECURITY.md`).
+- Testé : unit 679 (`note-guard` : 3 essais ; `engine-note-keeper` : 10 essais sur deux postes joués à la main, dont l'écriture qui arrive après la première relecture, le poste qui efface à chaque fois (trois reprises, pas plus), la note de la SOURCE, le
+  changement de document, deux choix de suite) ; vrai Grist 1.7.23 : `PORT=<port> ONLY=noteEcrasee node tests/e2e/silencieux.mjs` (une option cochée dans la page, effacée 100 ms plus tard par l'écriture d'un autre poste partie d'une lecture plus ancienne :
+  revenue en moins de 4 s, l'écriture de l'autre poste gardée, la modification suivante de la SOURCE arrive en 3 s, aucune erreur en console).
+- **Pièges de l'essai** : sur le Grist en mémoire, `setNoteChecks([])` coupe les relectures et `await noteChecks()` les attend (leurs minuteries ne retiennent pas le programme : sans l'attente, l'essai finit avant elles) ; le fake compte les écritures de
+  note (`engine-fake.mjs`).
+- **Reste du même fil** : lot 4 (U3, F5, fraîcheur visible : codé sur la branche locale `lot4-wip`), lot 6 (renommage de colonne suivi, rattachement par plusieurs colonnes, conservation du journal), lot 7 (entretien, M5 à M8).
+
+## État précédent : V0.31.8 (22 décembre 2026, audit externe, lots 2 et 5 : plusieurs postes sur la même CIBLE, écrans)
 
 V0.31.8 (suite de l'audit externe, même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). Constats traités : C1 à C4, M3, M4 (charge à plusieurs), U1, U2, U4 à U11 (écrans). **Moteur 5.8.0** (mineure : une fonction
 **facultative** de plus au port, `pickRows`, et `applyCount` ; un port d'avant est toujours accepté et garde le rythme d'avant ; tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés, `formulas-golden`

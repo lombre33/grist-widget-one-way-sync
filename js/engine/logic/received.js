@@ -23,7 +23,7 @@ import { destContext } from './schema.js';
 //   tooBig (lien public), suspect (arrivées suspectes), ended (heure de l'avis de fin) ;
 // - sceau : empreinte de la clé qui scelle les lignes dépliées (voir trust.js). Une fois notée, une
 //   clé de signature introuvable arrête le dépliage (voir sealing dans loop.js).
-const listColumn = (schema, tableId) => (schema.columns(tableId) || []).find(c => c.colId === LIST_COL);
+export const listColumn = (schema, tableId) => (schema.columns(tableId) || []).find(c => c.colId === LIST_COL);
 export const journalNote = (schema, tableId) => columnNote(listColumn(schema, tableId));
 export const journalNoteAction = (schema, tableId, note) => noteAction(listColumn(schema, tableId), note);
 

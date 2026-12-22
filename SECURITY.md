@@ -494,6 +494,9 @@ lien public en lecture seule, requêtes anonymes et navigateur sans compte ; son
   colonnes, tables refusées, fichiers attendus, secret, clés
   publiques des deux côtés) dans les
   options de `Synchro_Ids`, le formulaire de réception sur sa page, et la règle des journaux.
+- Les deux notes (SOURCE, journal) portent depuis la 0.31.9 une clé `ecrit` : les marques des huit dernières écritures
+  qui comptent (huit caractères hexadécimaux tirés au hasard chacune), ni secret ni donnée. Elles servent à remettre un
+  choix qu'un autre poste a effacé en écrivant la note au même instant.
 - **Actions de structure** (création, renommage, suppression de tables ou de colonnes ; toutes passent par
   `grist.docApi.applyUserActions`, donc avec les droits de la personne, et s'annulent par Ctrl+Z ou l'historique
   du document) :
@@ -608,6 +611,11 @@ d'un document :
   lignes au sceau juste comptent. Pour une réception sans clé (branchée avant la 0.8), qui détient la clé
   du formulaire peut ainsi retarder la recopie d'une minute, pas l'empêcher ni y écrire autre chose que
   ce qu'il pouvait déjà.
+- Deux postes qui écrivent la même note au même instant (0.31.9) : Grist n'a pas d'écriture conditionnelle pour une
+  note, le second efface donc le premier ; la page du premier le voit à sa relecture (1,5 s puis 10 s) et refait son
+  changement, trois fois au plus. Le choix n'est pas remis si la page se ferme avant. Qui peut écrire la note (un
+  propriétaire de la SOURCE, un éditeur de la CIBLE) peut en retirer les marques et faire rejouer à une page ouverte
+  ses derniers changements : rien qu'il ne pouvait déjà écrire lui-même.
 - Les lignes dépliées présentes quand la CIBLE pose son sceau pour la première fois (ou pour une
   nouvelle clé) sont tenues pour bonnes. Un onglet resté ouvert sur une version d'avant la 0.9
   déplierait sans sceau : ces lignes seraient effacées comme suspectes, et la SOURCE renverra. Un

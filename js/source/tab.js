@@ -182,7 +182,7 @@ async function readPublicAccess(state) {
   // Ce que l'écran montre du lien public, relu à chaque coup d'œil tant qu'il en dépend (voir tickFlows).
   const facts = { note: state.note, exports: state.exports, access };
   shownAccess = { base: identity.baseUrl, access, watch: !state.ownerOnly && watchesAccess(facts), waiting: !state.ownerOnly && waitsForAccess(facts) };
-  if (!state.ownerOnly && forgettable(facts)) updateSourceNote(clearStay).catch(console.warn); // lien fermé : le lien coupé est oublié
+  if (!state.ownerOnly && forgettable(facts)) updateSourceNote(clearStay, { light: true }).catch(console.warn); // lien fermé : le lien coupé est oublié
   return { access, open: access === null ? null : Boolean(access) };
 }
 

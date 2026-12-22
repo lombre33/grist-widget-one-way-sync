@@ -19,6 +19,7 @@ import { addEvent, docNameOf, dropDest, identifyHooks, isMemoToken, observeRows,
 import { apply, docIdentity, fetchRows, listWebhooks, readSchema, renameWebhook, webhookConditions, withLock } from '../port.js';
 import { dropPages, isOnPage, removeTechnicalTables } from '../pages.js';
 import { moveNotes } from '../note-move.js';
+import { updateNote } from '../note-keeper.js';
 
 const SORT_COL = 'manualSort'; // colonne d'ordre que Grist donne à toute table (voir ensureSyncTable)
 
@@ -97,15 +98,11 @@ export const readSourceNote = schema => ({ exports: [], invitations: [], pauses:
 // Relit la note, la change (`change` rend la nouvelle note, voir logic/notes.js) et l'écrit. Une
 // seule lecture-modification-écriture à la fois entre les onglets du navigateur (le rattrapage, une
 // action et l'historique écrivent tous dans cette note : la dernière écriture ferait perdre l'autre).
-// Une note que `change` rend telle quelle n'est pas réécrite.
-export const updateSourceNote = change => withLock('gristsync-source-note', async () => {
-  const schema = await readSchema();
-  const column = exportColumn(schema);
-  if (!column) return;
-  const note = readSourceNote(schema);
-  const next = change(note);
-  if (next !== note) await apply([noteAction(column, next)]);
-});
+// Une note que `change` rend telle quelle n'est pas réécrite. Entre deux postes, rien ne retient l'autre :
+// l'écriture laisse sa marque et se vérifie un peu plus tard (voir note-keeper.js), sauf `light` (ce que
+// la page recalcule de toute façon, et qu'il ne faut pas rejouer plus tard avec une valeur périmée).
+const SOURCE_NOTE = { key: 'source', lock: 'gristsync-source-note', column: schema => exportColumn(schema), note: schema => readSourceNote(schema) };
+export const updateSourceNote = (change, { light = false } = {}) => updateNote(SOURCE_NOTE, change, { sure: !light });
 
 // Nom que la personne a donné à ce document, pour les invitations (voir setDocName) : le widget ne peut pas le lire
 // lui-même. `rememberDocName('')` l'efface.
@@ -135,7 +132,7 @@ export async function watchRows(note, counts, recipients) {
     .map(o => ({ ...o, warn: !o.entry.echange && !o.entry.retour && recipients(o.id) + (o.entry.public ? 1 : 0) > 0 }));
   const observe = base => observed.reduce((next, o) => observeRows(next, o.id, o.counts, now, o.warn) || next, base);
   if (observe(note) === note) return false;
-  await updateSourceNote(observe).catch(console.warn);
+  await updateSourceNote(observe, { light: true }).catch(console.warn); // une observation : la suivante la refait
   return true;
 }
 

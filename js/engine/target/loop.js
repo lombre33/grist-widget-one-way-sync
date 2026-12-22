@@ -59,6 +59,10 @@ const LOOK_OFF_MS = 600000;
 const YIELD_MS = 3600000;
 // Lignes relues par leur numéro après un dépliage, au plus (au-delà, le journal est relu en entier) : la demande tient dans l'adresse.
 const PICK_MAX = 200;
+// Ce qu'un passage note dans un journal (ce qui manque, le bilan, ses marques, les fiches des tables) : le passage suivant le
+// recalcule, de ce poste ou d'un autre. Écrit sans marque ni vérification (voir note-keeper.js) : le rejouer plus tard
+// remettrait une valeur périmée.
+const PASS_NOTE = { light: true };
 // Décision prise pendant un passage : le suivant est relancé dès que celui-ci finit.
 const DECIDE_RETRY_MS = 300;
 // Lignes reçues dépliées par passage, au plus ; au-delà de FLOOD_PER_MIN lignes reçues par minute,
@@ -329,7 +333,7 @@ async function pull(note, journal) {
   if (pulled.get(journal) === seen) return false;
   const { actions, tooBig } = planPull({ records: await read(KIND.full), journalRows: await fetchRows(journal), journalTable: journal });
   await apply(actions);
-  if (JSON.stringify(tooBig) !== JSON.stringify(note.tooBig || [])) await updateJournalNote(journal, n => ({ ...n, tooBig }));
+  if (JSON.stringify(tooBig) !== JSON.stringify(note.tooBig || [])) await updateJournalNote(journal, n => ({ ...n, tooBig }), PASS_NOTE);
   pulled.set(journal, seen);
   return actions.length > 0;
 }
@@ -362,7 +366,7 @@ export async function sealing(schema, journal, note) {
   sealsSeen.delete(journal);
   const sealed = await sealRows((await fetchRows(journal)).filter(isUnpacked), note.export, seal);
   await apply(chunk(sealed).map(part => ['BulkUpdateRecord', journal, part.map(r => r.id), { [SEAL_COL]: part.map(r => r[SEAL_COL]) }]));
-  return { key, seal, note: await updateJournalNote(journal, n => ({ ...n, sceau: mark })) };
+  return { key, seal, note: await updateJournalNote(journal, n => ({ ...n, sceau: mark }), PASS_NOTE) };
 }
 
 // Sceaux déjà vérifiés, par journal (voir checkSeals).
@@ -393,7 +397,7 @@ async function unpack(journal, { key, seal, note: known }) {
   // Un partage en cours de renforcement accepte, 7 jours au plus, l'ancien envoi sans signature ; la première
   // livraison signée avec la nouvelle clé finit le renforcement (voir reinforce.js).
   const { bad, bare, sure, signed } = key && raw.length ? await checkSigned(raw, key, note.export, { grace: graceOpen(note, nowS()) }) : {};
-  if (signed && ['pending', 'expired'].includes(renfState(note, nowS()))) note = await updateJournalNote(journal, n => finishRenf(n, nowS()));
+  if (signed && ['pending', 'expired'].includes(renfState(note, nowS()))) note = await updateJournalNote(journal, n => finishRenf(n, nowS()), PASS_NOTE);
   const plan = planUnpack(rows, journal, { exportId: note.mode === 'public' ? null : note.export, max: RAW_BATCH, now: nowS(), bad, bare, sure });
   if (await otherWorks(journal, note, rows, seal) && plan.removed.length) throw RACED;
   if (plan.actions.length) {
@@ -509,7 +513,7 @@ async function noteArrivals(journal, note, { plan, forged, flood, rows }) {
   const tally = Object.keys(announced).length ? announced : undefined;
   if (!gaps.suspect && ended === note.ended && JSON.stringify(gaps) === JSON.stringify({ missing: note.missing || {}, big: note.big || {} })
     && JSON.stringify(tally) === JSON.stringify(note.tally)) return note;
-  await updateJournalNote(journal, n => ({ ...n, ...gaps, ended, tally }));
+  await updateJournalNote(journal, n => ({ ...n, ...gaps, ended, tally }), PASS_NOTE);
   return { ...note, ...gaps, ended, tally };
 }
 
@@ -831,7 +835,7 @@ async function saveEntries(journal, updates) {
     dest, map, match, refs, dropped, addedCols, waiting, own, linked, styled, sourceDoc, sends, described, laid, tabled, ack, adopted,
   }));
   const merged = n => ({ ...n, tables: n.tables.map(tb => (updates.has(tb.table) ? { ...tb, dropped: undefined, waiting: undefined, sends: undefined, ...noted(updates.get(tb.table)) } : tb)) });
-  await followExchange(await updateJournalNote(journal, merged));
+  await followExchange(await updateJournalNote(journal, merged, PASS_NOTE));
 }
 
 // Échange, côté CIBLE : l'export de retour envoie les destinations de la note, avec leurs colonnes.
@@ -956,7 +960,7 @@ async function consolidate(schema, { journal, note: noteBefore }, owner) {
   if (rejected) {
     const suspect = nextSuspect(note.suspect, rejected, false, nowS());
     note = { ...note, suspect };
-    await updateJournalNote(journal, n => ({ ...n, suspect }));
+    await updateJournalNote(journal, n => ({ ...n, suspect }), PASS_NOTE);
   }
   const groups = rowsByTable(expandRows(rows));
   const { pending, offers } = offersOf(groups, note);

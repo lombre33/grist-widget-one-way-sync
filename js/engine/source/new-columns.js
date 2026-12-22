@@ -19,7 +19,7 @@ export async function baselineNewColumns(exports) {
   const schema = await readSchema();
   const due = exports.filter(exp => tracked(exp) && missing(exp).some(tb => schema.has(tb.table)));
   if (!due.length) return false;
-  await updateSourceNote(note => due.reduce((next, exp) => setExport(next, exp.id, { known: { ...(exp.known || {}), ...knownColumns(schema, exp.tables.filter(tb => !Array.isArray((exp.known || {})[tb.table]))) } }), note));
+  await updateSourceNote(note => due.reduce((next, exp) => setExport(next, exp.id, { known: { ...(exp.known || {}), ...knownColumns(schema, exp.tables.filter(tb => !Array.isArray((exp.known || {})[tb.table]))) } }), note), { light: true });
   return true;
 }
 

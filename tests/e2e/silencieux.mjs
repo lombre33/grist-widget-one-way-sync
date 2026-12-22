@@ -220,6 +220,35 @@ const cases = {
     log(`[horlogeEnRetard] carte CIBLE (sans rouvrir) : ${cut(card)}`);
     log(`[horlogeEnRetard] ATTENDU « L'horloge de ce poste retarde » : ${/horloge de ce poste retarde/.test(card) ? 'OUI' : 'NON'} ; « Arrivées suspectes » (ne doit pas y être) : ${/Arrivées suspectes/.test(card) ? 'OUI' : 'non'}`);
   },
+  // Deux postes écrivent la note d'un journal au même instant : la personne coche une option ici, et un autre poste écrit
+  // par-dessus une note lue juste avant (ici, l'API, avec la note d'avant le clic). Grist n'a pas d'écriture conditionnelle sur
+  // une note : la page vérifie un peu plus tard que son changement a tenu, et le refait sinon (js/engine/note-keeper.js).
+  async noteEcrasee(p) {
+    await keepOpen(p.dv, p.dst.url, 'Recevoir');
+    const journal = (await records(p.dst.doc, '_grist_Tables')).find(tb => tb.tableId === p.journal);
+    const column = async () => (await records(p.dst.doc, '_grist_Tables_column')).find(c => c.parentId === journal.id && c.colId === 'Synchro_Ids');
+    const note = async () => JSON.parse((await column()).widgetOptions || '{}').syncNote || {};
+    const before = await column();
+    const stale = JSON.parse(before.widgetOptions).syncNote;
+    await p.dv.button('Options').click({ timeout: 20000 });
+    await p.dv.widget().getByRole('dialog').getByRole('checkbox', { name: /^Garder ici les lignes supprimées/ }).check();
+    await p.dv.dialogButton('Enregistrer').click();
+    let waited = 0;
+    while (!(await note()).archive && waited < 10000) { await sleep(100); waited += 100; }
+    log(`[noteEcrasee] option écrite par la page après ${waited} ms : archive = ${(await note()).archive}`);
+    // L'autre poste : parti de la note d'avant le clic, il y ajoute son propre changement et l'écrit en entier.
+    await applyActions(p.dst.doc, [['UpdateRecord', '_grist_Tables_column', before.id, { widgetOptions: JSON.stringify({ syncNote: { ...stale, refused: ['AutrePoste'] } }) }]]);
+    log(`[noteEcrasee] juste après l'écriture de l'autre poste : archive = ${(await note()).archive} (le choix est effacé), refused = ${JSON.stringify((await note()).refused)}`);
+    for (const ms of [4000, 9000]) {
+      await sleep(ms);
+      const now = await note();
+      log(`[noteEcrasee] ${ms === 4000 ? '4' : '13'} s plus tard, ATTENDU : le choix est revenu et l'écriture de l'autre poste est gardée : ${now.archive === true && JSON.stringify(now.refused) === '["AutrePoste"]' ? 'OUI' : 'NON'} (archive = ${now.archive}, refused = ${JSON.stringify(now.refused)}, marques = ${JSON.stringify(now.ecrit)})`);
+    }
+    await change(p, 0, 'note-ecrasee@x.fr');
+    log(`[noteEcrasee] modification suivante de la SOURCE : ${await arrives(p, 'note-ecrasee@x.fr', 60000)}`);
+    await cards(p, 'noteEcrasee');
+  },
+
   async editeurSansStructure(p) {
     // Ce que fait la case « Permettre aux éditeurs de modifier la structure » décochée : règle `user.Access != OWNER` → `-S` sur la ressource `*`.
     const known = (await records(p.dst.doc, '_grist_ACLResources')).find(r => r.tableId === '*' && r.colIds === '*');

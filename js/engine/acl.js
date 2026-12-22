@@ -43,11 +43,11 @@ export async function syncRules({ publicIds = null, open = null, release = [], f
     // Règles en place : chaque journal réservé le note, pour l'onglet d'un éditeur (qui ne lit pas
     // les règles d'accès, voir receivedGroups).
     for (const { journal } of receivedJournals(schema).filter(r => r.note.reserve && !r.note.reserved)) {
-      await updateJournalNote(journal, n => ({ ...n, reserved: true }));
+      await updateJournalNote(journal, n => ({ ...n, reserved: true }), { light: true });
     }
     // La lecture seule se lit aussi dans la note (la carte d'un éditeur ne lit pas les règles) : une
     // note réécrite par un éditeur est remise d'accord avec la règle.
-    for (const journal of lockMirrors(lockable, locked)) await updateJournalNote(journal, n => ({ ...n, verrou: true }));
+    for (const journal of lockMirrors(lockable, locked)) await updateJournalNote(journal, n => ({ ...n, verrou: true }), { light: true });
     return false;
   }
   try {
