@@ -60,6 +60,8 @@ test('texte : exports, réceptions, erreurs, sans secret, clé, courriel ni docu
     'Réception Journal_annuaire (export fedcba98, echange, renforcé)', 'tables : Contacts → Annuaire', 'tables refusées : 1', 'tables proposées : 1',
     'signée : oui, sceau : oui, réservée aux éditeurs : en attente', 'lignes manquantes : Contacts: 2', 'arrivées suspectes : 4 (', ', flot)',
     'erreurs : Contacts: HTTP 403 /api/s/AbCd…', 'Lien refusé']) assert.ok(text.includes(said), said);
+  const light = diagnosticText({ version: '0.12.0', origin: '', readOnly: false, owner: false, source: null, target: { compare: false, look: true, journals: [journalFacts({ journal: 'Journal_annuaire', note, signed: 'k', offers: 0, t })] }, errors: [], t });
+  assert.ok(light.includes('dernière ligne du journal') && !light.includes('rythme lent'), 'comparaison refusée, coup d\'œil léger en service');
 });
 
 test('texte : document sans export ni réception', () => {

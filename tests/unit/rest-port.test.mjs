@@ -252,7 +252,23 @@ test('createRestPort donne au port tout ce qui passe par REST, et rien que des f
   const given = Object.keys(rest).sort();
   assert.ok(given.every(name => typeof rest[name] === 'function'));
   // Tout ce que PORT_SHAPE demande du réseau est là ; le reste (lecture et écriture des tables, texte, page) est à l'hôte.
-  const network = ['selectRows', 'querySql', 'journalStats', 'docChanges', 'isOwner', ...PORT_SHAPE.files, ...PORT_SHAPE.hooks, ...PORT_SHAPE.publicDoc];
+  const network = ['selectRows', 'querySql', 'journalStats', 'docChanges', 'isOwner', ...PORT_SHAPE.files, ...PORT_SHAPE.hooks, ...PORT_SHAPE.publicDoc, ...PORT_SHAPE.optional];
   assert.deepEqual(network.filter(name => !given.includes(name)), []);
   assert.deepEqual(given.filter(name => !network.includes(name)), [], 'rien de plus que ce que le port connaît');
+});
+
+test('pickRows : quelques lignes par la route des enregistrements, comme fetchRows les rend ; null si Grist refuse ou se tait', async () => {
+  const records = [{ id: 7, fields: { Synchro_Type: 'lot', Sync_Recu: 12.5, manualSort: 7 } }];
+  const { rest, http } = port((method, path) => (path === '/tables/Journal_A/records' ? { body: { records } } : 404));
+  assert.deepEqual(await rest.pickRows('Journal_A', { filter: { Sync_Applique: [false] }, sort: '-id', limit: 1 }), [{ id: 7, Synchro_Type: 'lot', Sync_Recu: 12.5, manualSort: 7 }]);
+  const [call] = http.calls;
+  assert.equal(call.method, 'GET');
+  assert.deepEqual(call.params, { hidden: 'true', filter: '{"Sync_Applique":[false]}', sort: '-id', limit: 1 }, 'le filtre part en JSON, les colonnes cachées sont demandées');
+  assert.deepEqual((await rest.pickRows('Journal_A')).length, 1, 'sans filtre ni tri : la table, par la même route');
+  assert.deepEqual(http.calls[1].params, { hidden: 'true' });
+  assert.equal(await rest.pickRows('Autre'), null, 'table refusée ou absente : null, l\'appelant lit la table entière');
+  assert.equal(await rest.pickRows('Journal"A'), null, 'un nom qui n\'est pas un identifiant de table ne part pas');
+  assert.equal(http.calls.length, 3);
+  const mute = port(() => new TypeError('Failed to fetch'));
+  assert.equal(await mute.rest.pickRows('Journal_A', { limit: 1 }), null, 'réseau muet : null, jamais une erreur');
 });

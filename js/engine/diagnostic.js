@@ -17,7 +17,7 @@ import { docIdentity, fetchRows, isOwner, journalStats, listWebhooks, page, read
 import { recentErrors } from './errors.js';
 import { catchState } from './source/resend.js';
 import { isCharge, readSourceNote } from './source/synchro.js';
-import { comparing, state, tableKey } from './target/loop.js';
+import { comparing, looking, state, tableKey } from './target/loop.js';
 
 // Le texte du port, sans les espaces insécables de la typographie (français) : le diagnostic se colle dans un
 // message ou un ticket, où une espace insécable gêne une recherche.
@@ -63,7 +63,7 @@ async function targetFacts(schema) {
     stats: await journalStats(journal, RECEIVED_COL, TYPE_COL),
     t,
   })));
-  return { journals, compare: comparing(), visible: page.visible() };
+  return { journals, compare: comparing(), look: looking(), visible: page.visible() };
 }
 
 export async function diagnostic({ version, served = '', readOnly = false, agent = '' }) {

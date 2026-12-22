@@ -923,6 +923,7 @@
   "diag.send.kinds": "Synchro rows: {value}",
   "diag.recv.none": "No reception.",
   "diag.recv.compare": "Grist refuses the state comparison: slow re-reading.",
+  "diag.recv.look": "Grist refuses the state comparison: the widget only reads the last row of the journal while nothing arrives.",
   "diag.recv.visible": "Page visible: {value}",
   "diag.recv.hidden": "no (copying waits)",
   "diag.charge.alive": "sign of life {n} s ago",

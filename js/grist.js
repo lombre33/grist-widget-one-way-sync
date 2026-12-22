@@ -135,5 +135,5 @@ const http = {
 export const {
   querySql, selectRows, journalStats, docChanges, isOwner, downloadAttachment, uploadAttachment, listWebhooks,
   createWebhook, webhookConditions, setWebhookEnabled, renameWebhook, deleteWebhook, deleteWebhookWithNotice,
-  clearWebhookQueue, postRows, postToHook, publicRecords, publicAccess, shareInfo,
+  clearWebhookQueue, postRows, postToHook, publicRecords, publicAccess, shareInfo, pickRows,
 } = createRestPort({ docApi: { fetchRows }, http });

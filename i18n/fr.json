@@ -923,6 +923,7 @@
   "diag.send.kinds": "Lignes de Synchro : {value}",
   "diag.recv.none": "Aucune réception.",
   "diag.recv.compare": "Grist refuse la comparaison d’états : relecture au rythme lent.",
+  "diag.recv.look": "Grist refuse la comparaison d’états : le widget ne lit que la dernière ligne du journal tant que rien n’arrive.",
   "diag.recv.visible": "Page visible : {value}",
   "diag.recv.hidden": "non (la recopie attend)",
   "diag.charge.alive": "signe de vie il y a {n} s",

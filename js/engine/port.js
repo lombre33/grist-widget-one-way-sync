@@ -31,6 +31,8 @@ export const PORT_SHAPE = {
   environment: ['withLock', 'text'],
   page: ['visible', 'busy', 'onShow', 'onLeave'],
   prefs: ['read', 'write'],
+  // Facultatif : un port qui ne l'a pas marche comme avant (le moteur relit alors les tables entières). Voir pickRows plus bas.
+  optional: ['pickRows'],
 };
 
 let port = null;
@@ -55,7 +57,14 @@ const current = () => {
 const call = name => (...args) => current()[name](...args);
 
 export const fetchRows = call('fetchRows');
-export const apply = call('apply');
+// Écritures demandées à Grist par cette page depuis son chargement (lots non vides) : la recopie s'en sert pour savoir si un passage
+// a écrit autre chose que l'ordinaire (voir « plainly », target/loop.js).
+let applied = 0;
+export const applyCount = () => applied;
+export const apply = (actions, ...rest) => {
+  if (actions && actions.length) applied += 1;
+  return current().apply(actions, ...rest);
+};
 export const readSchema = call('readSchema');
 export const selectRows = call('selectRows');
 export const querySql = call('querySql');
@@ -78,6 +87,9 @@ export const postRows = call('postRows');
 export const publicRecords = call('publicRecords');
 export const publicAccess = call('publicAccess');
 export const shareInfo = call('shareInfo');
+// Quelques lignes d'une table (`{ filter, sort, limit }`, voir rest-port.js), ou null quand le port ne sait pas le faire ou que
+// Grist ne répond pas : l'appelant lit alors la table entière. Facultative, pour qu'un port écrit avant elle soit encore accepté.
+export const pickRows = (...args) => (typeof current().pickRows === 'function' ? current().pickRows(...args) : Promise.resolve(null));
 
 // Un verrou vaut pour UN document. Le nom que reçoit le port porte donc le début de son identifiant : sans cela, deux
 // documents ouverts dans le même navigateur se faisaient la queue (un long renvoi de l'un retenait le rattrapage et la

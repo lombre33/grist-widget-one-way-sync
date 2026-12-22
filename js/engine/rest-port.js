@@ -110,6 +110,27 @@ function sqlPort(http) {
   return { querySql, selectRows, journalStats };
 }
 
+// Quelques lignes d'une table, par la route des enregistrements, avec les droits de la personne : `filter` ({ colonne: [valeurs] }, `id`
+// compris), `sort` (« -id » : la plus récente d'abord), `limit`. C'est la seule lecture partielle ouverte à qui ne peut pas tout lire
+// du document (ni /compare ni /sql pour lui : les règles du widget y suffisent, voir sqlPort) ; la recopie s'en sert pour savoir si un
+// envoi attend sans relire tout le journal (mesuré, journal de 11 Mo vu d'un éditeur : 14 octets en 50 ms contre 11 Mo). Les lignes
+// sont rendues comme par fetchRows (colonnes cachées comprises), sauf une cellule de formule en erreur, que cette route rend vide.
+// Null si Grist refuse ou ne répond pas : l'appelant fait alors sans (il lit la table entière).
+const TABLE_ID = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function recordsPort(http) {
+  async function pickRows(tableId, { filter = null, sort = '', limit = 0 } = {}) {
+    if (!TABLE_ID.test(tableId)) return null;
+    const params = { hidden: 'true', ...(filter ? { filter: JSON.stringify(filter) } : {}), ...(sort ? { sort } : {}), ...(limit ? { limit } : {}) };
+    try {
+      const response = await answer(http.request('GET', `/tables/${tableId}/records`, { params, full: true }));
+      return response.status >= 300 ? null : response.body.records.map(r => ({ id: r.id, ...r.fields }));
+    } catch (e) {
+      return null;
+    }
+  }
+  return { pickRows };
+}
+
 // Comparaison de deux états du document.
 function changesPort(http) {
   // Ce qui a changé dans le document depuis l'état `since` (empreinte d'une action de son historique) :
@@ -314,6 +335,7 @@ function attachmentPort(http) {
 export function createRestPort({ docApi, http }) {
   const rest = restOf(http);
   const { querySql, selectRows, journalStats } = sqlPort(http);
+  const { pickRows } = recordsPort(http);
   const { docChanges } = changesPort(http);
   const { listWebhooks, isOwner, webhookConditions } = webhookListPort({ rest, docApi });
   const { postRows, postToHook } = directPort(http);
@@ -342,5 +364,6 @@ export function createRestPort({ docApi, http }) {
     publicRecords,
     publicAccess,
     shareInfo,
+    pickRows,
   };
 }

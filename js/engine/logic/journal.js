@@ -237,6 +237,16 @@ export function planUnpack(journalRows, journalTable, { exportId = null, max = I
   };
 }
 
+// Deux postes qui déplient en même temps les mêmes lignes reçues en faisaient chacun des versions (audit du 22 décembre : 4 lignes
+// sur 84, à onze postes). Le lot du dépliage commence donc par écrire dans chaque ligne reçue qu'il va effacer (`removed`, lues dans
+// `rows`) : Grist refuse le lot entier si l'une d'elles n'existe plus (« non-existent record », vérifié en 1.7.23), donc le second
+// poste n'écrit rien. La valeur écrite doit changer la cellule (Grist laisse passer une mise à jour sans effet sur une ligne
+// disparue) : la marque APPLIED_COL est inversée, juste avant que la ligne soit effacée.
+export function claimActions(journalTable, rows, removed) {
+  const applied = new Map(rows.map(r => [r.id, isTrue(r[APPLIED_COL])]));
+  return chunk(removed).map(part => ['BulkUpdateRecord', journalTable, part, { [APPLIED_COL]: part.map(id => !applied.get(id)) }]);
+}
+
 // Lignes dépliées (`added`, scellées ou non, voir trust.js) ajoutées et lignes reçues (`removed`)
 // effacées, dans le même lot.
 export function unpackActions(journalTable, added, removed) {

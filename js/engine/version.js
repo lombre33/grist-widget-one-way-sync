@@ -360,7 +360,25 @@
 //         pas (il reçoit un nom, il le verrouille) ; un onglet resté sur le moteur d'avant et un onglet neuf ne partagent plus leurs verrous
 //         tant que le premier n'est pas rechargé. (3) `querySql` ne redemande pas `/sql` pendant dix minutes après un 403 (`SQL_REFUSED_MS`).
 //         Port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés (`formulas-golden` vert).
-export const ENGINE_VERSION = '5.7.0';
+// 5.8.0 (22 décembre 2026, audit externe, lot 2 : plusieurs postes sur la même CIBLE) :
+//         mesuré à l'audit, dans un vrai Grist 1.7.23 : Grist refuse `/compare` et `/sql` à qui ne peut pas tout lire du document, et les règles
+//         du widget suffisent à cela ; tout éditeur non propriétaire relisait donc chaque journal en entier (toutes les minutes au repos, 10 s
+//         tant que des lignes arrivent), chaque page dépliait et recopiait de son côté, et deux pages pouvaient déplier le même envoi.
+//         (1) **Fonction facultative du port, `pickRows(table, { filter, sort, limit })`** (`PORT_SHAPE.optional` : `setPort` ne l'exige pas, un
+//         port écrit pour la 5.7.0 est accepté ; `createRestPort` la donne) : quelques lignes d'une table, ou `null` si l'hôte ne sait pas.
+//         (2) **Coup d'œil** (`glance`, `openVerdict` de `logic/rhythm.js`) : la plus récente ligne ouverte du journal (`Sync_Applique` faux) dit
+//         si un passage est dû ; un journal n'est plus lu en entier tant que rien n'attend cette page, avec ou sans la comparaison de Grist.
+//         (3) **Un journal lu en entier une seule fois par passage** (relecture des seules lignes nouvelles après le dépliage, marques reportées
+//         sur la copie de la page). (4) **Un seul poste déplie un envoi** (`claimActions` : le lot d'écritures du dépliage bascule d'abord
+//         `Sync_Applique` des lignes brutes qu'il retire ; Grist refuse tout le lot si un autre poste les a retirées). (5) **Le pas laissé à qui
+//         travaille** (`YIELD_MS`) : une page qui a vu un autre poste déplier attend un coup d'œil avant de prendre un envoi. (6) Les propres
+//         écritures d'une page ne lui valent plus un passage de plus (`applyCount` du port du moteur, compté par `apply`). `noteTable` signale
+//         aussi un historique montré qui change (`historyShape`), pour l'écran d'une page qui n'a pas fait le travail. Diagnostic : `looking()`
+//         et le texte `diag.recv.look`. Rien n'est écrit autrement dans les documents hors la bascule de `Sync_Applique` d'une ligne brute
+//         dans l'action qui la retire (sans trace : la ligne part dans le même lot). Port (hors la fonction facultative), tables, codes
+//         (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés (`formulas-golden` vert). Un hôte dont le port ne vient pas de
+//         `createRestPort` garde le rythme d'avant tant qu'il ne donne pas `pickRows`.
+export const ENGINE_VERSION = '5.8.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

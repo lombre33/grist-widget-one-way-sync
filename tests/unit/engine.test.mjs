@@ -207,7 +207,7 @@ test('le port de syncPlus a la forme que le moteur demande', async () => {
   // js/sync-port.js ne se charge pas sans navigateur (il importe i18n et prefs) : on compare les noms.
   const text = readFileSync(join(ROOT, 'js/sync-port.js'), 'utf8');
   const shape = engine.PORT_SHAPE;
-  for (const name of [...shape.data, ...shape.files, ...shape.hooks, ...shape.publicDoc, ...shape.environment]) {
+  for (const name of [...shape.data, ...shape.files, ...shape.hooks, ...shape.publicDoc, ...shape.environment, ...shape.optional]) {
     assert.ok(new RegExp(`^  ${name}[,:]`, 'm').test(text), `sync-port.js : ${name}`);
   }
   for (const name of shape.page) assert.ok(new RegExp(`^    ${name}[,:(]`, 'm').test(text), `sync-port.js : page.${name}`);

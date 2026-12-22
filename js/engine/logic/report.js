@@ -1,7 +1,7 @@
 // CIBLE : ce qu'un passage de recopie garde pour l'onglet (voir target/loop.js), en fonctions pures :
 // arrivées suspectes, fin d'envoi, tables proposées, pièces jointes attendues, et la carte d'une
 // table (historique, retouches, changements à valider, écarts d'un refus).
-import { KEY_COL } from './common.js';
+import { KEY_COL, crc32 } from './common.js';
 import { recentChanges, sentColumns } from './journal.js';
 import { filesState, short } from './files.js';
 
@@ -92,3 +92,6 @@ export const cardShape = (result = {}) => JSON.stringify([
   (result.links || []).map(s => [s.to, s.target, Boolean(s.list)]),
 ]);
 export const wrote = stats => Boolean(stats && stats.added + stats.updated + stats.removed);
+// L'historique que la carte montre a-t-il changé ? Un autre poste a pu recopier : cette page n'a alors rien écrit, mais son écran
+// doit suivre. Une empreinte de chaque ligne de l'historique (heure, clé, état) suffit à le dire.
+export const historyShape = (result = {}) => `${(result.recent || []).length}:${crc32((result.recent || []).map(c => `${c.at} ${c.key} ${c.state}`).join('\n'))}`;

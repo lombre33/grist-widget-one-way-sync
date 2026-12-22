@@ -24,11 +24,13 @@ export function fakeDoc({ docId = 'abcdefghijkl', email = 'test@fake.local', nam
       id: nextColumn++, parentId: table.id, parentPos: table.columns.length + 1, colId, type: 'Text', isFormula: false, formula: '', label: colId, description: '',
       displayCol: 0, recalcWhen: 0, recalcDeps: null, widgetOptions: '', visibleCol: 0, rules: null, ...info,
     });
-    for (const row of table.rows) row[colId] = null;
+    for (const row of table.rows) row[colId] = blank(table.columns.at(-1));
   };
+  // Cellule d'une ligne neuve : Grist met faux dans une colonne de cases (le coup d'œil de la recopie filtre dessus), rien ailleurs ici.
+  const blank = column => (column.type === 'Bool' ? false : null);
   const addRow = (table, fields, id = null) => {
     const row = { id: id ?? table.next++ };
-    for (const c of table.columns) row[c.colId] = null;
+    for (const c of table.columns) row[c.colId] = blank(c);
     // Ce que Grist calcule à l'ajout d'une ligne : formules de déclenchement (recalcWhen 0).
     for (const c of table.columns) {
       if (c.formula === 'NOW()') row[c.colId] = clock;
@@ -37,6 +39,15 @@ export function fakeDoc({ docId = 'abcdefghijkl', email = 'test@fake.local', nam
     Object.assign(row, fields);
     table.rows.push(row);
     return row.id;
+  };
+  // Mise à jour d'une ligne. Une ligne qui n'existe plus : Grist refuse (et avec elle tout le lot, voir apply) dès qu'une valeur
+  // écrite changerait la cellule, et ne dit rien sinon (vérifié en 1.7.23 : une cellule vide ou fausse récrite vide ou fausse passe).
+  const updateRow = (table, id, fields) => {
+    const row = table.rows.find(r => r.id === id);
+    if (row) Object.assign(row, fields);
+    else if (Object.values(fields).some(v => v !== null && v !== false && v !== '' && v !== 0)) {
+      throw new Error(`[Sandbox] AssertionError docactions.[Bulk]UpdateRecord for non-existent record #${id}`);
+    }
   };
   const columnRows = () => [...tables.values()].flatMap(tb => tb.columns);
 
@@ -151,10 +162,10 @@ export function fakeDoc({ docId = 'abcdefghijkl', email = 'test@fake.local', nam
         const [rowIds, values] = args;
         return rowIds.map((rowId, i) => addRow(need(tableId), Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v[i]])), rowId));
       }
-      case 'UpdateRecord': Object.assign(need(tableId).rows.find(r => r.id === args[0]), args[1]); return null;
+      case 'UpdateRecord': updateRow(need(tableId), args[0], args[1]); return null;
       case 'BulkUpdateRecord': {
         const [ids, values] = args;
-        ids.forEach((id, i) => Object.assign(need(tableId).rows.find(r => r.id === id), Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v[i]]))));
+        ids.forEach((id, i) => updateRow(need(tableId), id, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v[i]]))));
         return null;
       }
       case 'RemoveRecord': need(tableId).rows = need(tableId).rows.filter(r => r.id !== args[0]); return null;
@@ -200,20 +211,68 @@ export function fakeDoc({ docId = 'abcdefghijkl', email = 'test@fake.local', nam
       need(tableId).summaryOf = source;
       for (const row of rows) addRow(need(tableId), row);
     },
-    addRow: (tableId, fields) => addRow(need(tableId), fields),
+    // Une ligne ajoutée sans passer par le widget (un webhook qui dépose, une saisie) : le document change aussi.
+    addRow: (tableId, fields) => { const id = addRow(need(tableId), fields); touch([tableId]); return id; },
     rows: tableId => need(tableId).rows.map(r => ({ ...r })),
     has: tableId => tables.has(tableId),
     tick: (seconds = 1) => { clock += seconds; return clock; },
     now: () => clock,
+    // Lectures d'une table entière, par table (`reads`), et lectures de quelques lignes (`picks`) : ce que les essais comptent.
+    reads: new Map(),
+    picks: [],
     fetchRows(tableId) {
       if (records[tableId]) return records[tableId]().map(r => ({ ...r }));
       if (tableId.startsWith('_grist_')) return metaTable(tableId).rows.map(r => ({ ...r }));
+      doc.reads.set(tableId, (doc.reads.get(tableId) || 0) + 1);
       return doc.rows(tableId);
     },
-    apply(actions) {
-      const retValues = actions.map(run);
-      return { retValues };
+    // Quelques lignes d'une table, comme la route des enregistrements de Grist : filtre { colonne: [valeurs] }, tri « -id », limite.
+    pickRows(tableId, { filter = null, sort = '', limit = 0 } = {}) {
+      if (!tables.has(tableId)) return null;
+      doc.picks.push({ tableId, filter, sort, limit });
+      let rows = doc.rows(tableId).filter(r => Object.entries(filter || {}).every(([col, values]) => values.includes(r[col])));
+      if (sort) {
+        const col = sort.replace(/^-/, '');
+        rows.sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * (sort.startsWith('-') ? -1 : 1));
+      }
+      if (limit) rows = rows.slice(0, limit);
+      return rows;
     },
+    // Un lot d'actions est tout ou rien, comme dans Grist : une action refusée, et rien du lot n'est écrit.
+    apply(actions) {
+      const before = snapshot();
+      try {
+        const retValues = actions.map(run);
+        touch(actions.map(([, tableId]) => tableId));
+        return { retValues };
+      } catch (e) {
+        restore(before);
+        throw e;
+      }
+    },
+    // Ce qui a changé depuis l'état `since` (comme la comparaison de Grist, voir docChanges dans rest-port.js) : l'état d'à présent
+    // et les tables touchées ; état inconnu ou vide : tables inconnues.
+    changes(since) {
+      const from = since === '' ? -1 : history.findIndex(h => h.hash === since);
+      const hash = history.at(-1).hash;
+      return { hash, tables: from < 0 ? null : new Set(history.slice(from + 1).flatMap(h => h.tables)) };
+    },
+  };
+  // États successifs du document : une empreinte et les tables que l'écriture a touchées.
+  const history = [{ hash: 'h0', tables: [] }];
+  const touch = (tableIds) => history.push({ hash: `h${history.length}`, tables: [...new Set(tableIds)] });
+  const snapshot = () => ({
+    tables: new Map([...tables].map(([id, tb]) => [id, { ...tb, columns: tb.columns.map(c => ({ ...c })), rows: tb.rows.map(r => ({ ...r })) }])),
+    meta: new Map([...meta].map(([id, tb]) => [id, { ...tb, rows: tb.rows.map(r => ({ ...r })) }])),
+    nextTable, nextColumn, logged: log.length,
+  });
+  const restore = (was) => {
+    tables.clear();
+    for (const [id, tb] of was.tables) tables.set(id, tb);
+    meta.clear();
+    for (const [id, tb] of was.meta) meta.set(id, tb);
+    ({ nextTable, nextColumn } = was);
+    log.length = was.logged;
   };
   return doc;
 }
@@ -224,7 +283,9 @@ const TEAM = '/o/equipe';
 // Le port du moteur : les fonctions de Grist parlent à `doc`, la page est toujours visible, le texte
 // rend sa clé (donc aucune erreur n'est « prévue » : voir errors.js). Sans `world`, rien n'est joignable
 // hors du document (webhooks et formulaires publiés) ; avec, voir fakeWorld.
-export function fakePort(doc, { owner = true, world = null } = {}) {
+// `compare` : Grist dit ce qui a changé (docChanges), comme à qui peut lire tout le document ; sinon il refuse, comme à un éditeur.
+// `pick` : la lecture de quelques lignes (pickRows) répond ; faux : le port ne l'a pas (un port d'avant).
+export function fakePort(doc, { owner = true, world = null, compare = false, pick = true } = {}) {
   const prefs = new Map();
   const unsupported = name => async () => { throw new Error(`fake : ${name} n'est pas gérée`); };
   const abroad = world ? world.hooksOf(doc) : null;
@@ -237,7 +298,8 @@ export function fakePort(doc, { owner = true, world = null } = {}) {
     journalStats: async () => null,
     docIdentity: async () => ({ origin: ORIGIN, team: 'equipe', docId: doc.docId, baseUrl: `${ORIGIN}${TEAM}/api/docs/${doc.docId}` }),
     isOwner: async () => owner,
-    docChanges: async () => null,
+    docChanges: async since => (compare ? doc.changes(since) : null),
+    ...(pick ? { pickRows: async (tableId, options) => doc.pickRows(tableId, options) } : {}),
     downloadAttachment: unsupported('downloadAttachment'),
     uploadAttachment: unsupported('uploadAttachment'),
     listWebhooks: async () => (abroad ? abroad.list() : []),

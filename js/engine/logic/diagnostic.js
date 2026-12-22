@@ -172,7 +172,7 @@ const sendLines = (source, t) => {
 const receiveLines = (target, t) => {
   if (!target || !target.journals.length) return [t('diag.recv.none')];
   return [
-    target.compare === false ? t('diag.recv.compare') : null,
+    target.compare === false ? t(target.look ? 'diag.recv.look' : 'diag.recv.compare') : null,
     target.visible === undefined ? null : t('diag.recv.visible', { value: t(target.visible ? 'diag.yes' : 'diag.recv.hidden') }),
     ...target.journals.flatMap(j => journalLines(j, t)),
   ];
@@ -181,7 +181,7 @@ const receiveLines = (target, t) => {
 const errorLines = (errors, t) => (errors.length ? errors.map(e => `${when(e.at)} ${clip(e.text)}`) : [t('diag.errors.none')]);
 
 // Texte du diagnostic. `facts` : { version, served, origin, access, at (ms), agent, source
-// ({ ownerOnly, exports, unsafe, charge, kinds } ou null), target ({ journals, compare } ou null),
+// ({ ownerOnly, exports, unsafe, charge, kinds } ou null), target ({ journals, compare, look } ou null),
 // errors ([{ at, text }]), t }. `access` : 'reader', 'editor' ou 'owner'.
 export function diagnosticText({ version, served, origin, access, at, agent, source, target, errors = [], t }) {
   return [

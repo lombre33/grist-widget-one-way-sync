@@ -75,6 +75,35 @@ async function sourceCard(p, label, { wait = 4000, size = 1200 } = {}) {
   return card;
 }
 
+// Ce que Grist envoie à la page d'une vue : octets des trames de son WebSocket (les lectures de tables de l'API des widgets y
+// passent) et des réponses REST du document ; `reads` : trames de plus de 100 ko (une table lue en entier, journal ou destination).
+async function meter(view, who) {
+  const m = { who, ws: 0, rest: 0, requests: 0, reads: 0 };
+  const cdp = await view.page.context().newCDPSession(view.page);
+  await cdp.send('Network.enable');
+  cdp.on('Network.webSocketFrameReceived', (e) => {
+    const size = e.response.payloadData.length;
+    m.ws += size;
+    if (size > 100000) m.reads++;
+  });
+  view.page.on('response', async (r) => {
+    if (!r.url().includes('/api/docs/')) return;
+    m.requests++;
+    m.rest += await r.body().then(body => body.length, () => 0);
+  });
+  return m;
+}
+const mega = bytes => (bytes / 1e6).toFixed(2);
+// Ce que les pages ont reçu entre deux relevés (`before`, `after` : copies des compteurs), le propriétaire puis les invités.
+function meterReport(before, after) {
+  const gained = after.map((m, i) => ({ who: m.who, bytes: m.ws + m.rest - before[i].ws - before[i].rest, reads: m.reads - before[i].reads, requests: m.requests - before[i].requests }));
+  const [owner, ...guests] = gained;
+  const sum = key => guests.reduce((total, g) => total + g[key], 0);
+  const line = `propriétaire ${mega(owner.bytes)} Mo, ${owner.reads} tables lues en entier, ${owner.requests} requêtes`
+    + (guests.length ? ` ; ${guests.length} invités : ${mega(sum('bytes') / guests.length)} Mo en moyenne (${mega(Math.max(...guests.map(g => g.bytes)))} au plus), ${sum('reads')} tables lues en entier à eux tous, ${sum('requests')} requêtes` : '');
+  return { line, bytes: owner.bytes + sum('bytes') };
+}
+
 const scenarios = {
   // Contrôle du banc : une petite table passe du premier coup.
   async smoke() {
@@ -592,6 +621,114 @@ const scenarios = {
     await p.dv.open(p.dst.url);
     await follow(p, 'cibleFermee (ouverte)', n => n === rows, { timeout: 1800000, every: 10000 });
     assert.equal(await count(p.dst.doc, p.dest), rows);
+  },
+
+  // Plusieurs personnes ont la page du widget de la CIBLE ouverte, chacune dans son navigateur (le propriétaire et USERS invités,
+  // éditeurs par défaut), pendant qu'un flux de modifications arrive de la SOURCE. Ni perte ni doublon, aucun écran en erreur ; et
+  // le relevé dit ce que chaque page a lu : au repos une page ne relit pas le journal, et un envoi ne le fait pas relire par tous.
+  // USERS=10 ROWS=2000 COLS=20 REST_S=150 SECONDS=90 (repos mesuré, puis durée du flux).
+  async plusieursPersonnes() {
+    const users = Number(process.env.USERS || 10);
+    const rows = Number(process.env.ROWS || 2000);
+    const cols = Number(process.env.COLS || 20);
+    const restSeconds = Number(process.env.REST_S || 150);
+    const seconds = Number(process.env.SECONDS || 90);
+    const p = await settledPair(`Plusieurs ${users}`, { rows, cols, timeout: 900000 });
+    // Poids d'une lecture du journal entier par une page : ses cellules, colonne par colonne (la forme que Grist envoie).
+    const journalRows = await records(p.dst.doc, p.journal);
+    const journalBytes = Object.keys(journalRows[0] || {}).reduce((total, col) => total + JSON.stringify(journalRows.map(r => r[col])).length, 0);
+    log(`journal de la CIBLE : ${journalRows.length} lignes, environ ${mega(journalBytes)} Mo par lecture`);
+    const views = [{ view: p.dv, who: 'propriétaire' }];
+    for (let i = 0; i < users; i++) {
+      const email = `u${i}@sync.local`;
+      await h.shareDoc(p.dst.doc, email, process.env.ACCESS || 'editors');
+      views.push({ view: await h.userView(`u${i}`, email), who: `u${i}` });
+    }
+    const meters = [];
+    for (const { view, who } of views) {
+      meters.push(await meter(view, who));
+      await view.openTab(p.dst.url, 'Recevoir');
+    }
+    log(`${users} invités connectés, page du widget ouverte chez chacun`);
+    const snap = () => meters.map(m => ({ ...m }));
+    const actionNum = async () => Math.max(...(await api('GET', `/docs/${p.dst.doc}/states`)).states.map(state => state.n));
+    const screensInError = async () => {
+      const texts = await Promise.all(views.map(({ view }) => view.text()));
+      return texts.filter(text => /Erreur|échoue|n’a pas abouti/.test(text)).map(text => text.slice(0, 300));
+    };
+
+    // Au repos : après l'ouverture (un passage par page), plus rien n'arrive.
+    await sleep(30000);
+    let before = snap();
+    await sleep(restSeconds * 1000);
+    const rest = meterReport(before, snap());
+    log(`AU REPOS pendant ${restSeconds} s : ${rest.line}`);
+
+    // Une seule cellule modifiée à la SOURCE.
+    before = snap();
+    let actions = await actionNum();
+    const [{ id: first }] = await sql(p.src.doc, 'select id from "Contacts" limit 1');
+    const t1 = Date.now();
+    await applyActions(p.src.doc, [['UpdateRecord', 'Contacts', first, { Ville: 'Une seule cellule' }]]);
+    await waitFor(async () => (await count(p.dst.doc, 'Contacts', `where "Ville" = 'Une seule cellule'`)) === 1, 'la cellule arrive', 120000, 500);
+    log(`une cellule modifiée : arrivée en ${((Date.now() - t1) / 1000).toFixed(1)} s`);
+    await sleep(75000);
+    const one = meterReport(before, snap());
+    log(`UNE CELLULE MODIFIÉE (75 s après) : ${one.line} ; ${await actionNum() - actions} actions dans l'historique de la CIBLE`);
+
+    // Flux : toutes les 1,5 s, cinq lignes modifiées ; tous les quatre pas, trois lignes ajoutées ; tous les six pas, une supprimée.
+    before = snap();
+    actions = await actionNum();
+    let next = rows;
+    let step = 0;
+    const errors = new Set();
+    const t0 = Date.now();
+    while (Date.now() - t0 < seconds * 1000) {
+      step++;
+      const picked = await sql(p.src.doc, 'select id from "Contacts" order by random() limit 6');
+      const ids = picked.slice(0, 5).map(r => r.id);
+      const batch = [['BulkUpdateRecord', 'Contacts', ids, { Ville: ids.map(() => `Ville ${step}`) }]];
+      if (step % 4 === 0) {
+        batch.push(['BulkAddRecord', 'Contacts', [null, null, null], { Nom: [0, 1, 2].map(i => `Nouveau ${next + i}`), Ville: ['A', 'B', 'C'] }]);
+        next += 3;
+      }
+      if (step % 6 === 0 && picked[5]) batch.push(['RemoveRecord', 'Contacts', picked[5].id]);
+      await applyActions(p.src.doc, batch);
+      if (step % 10 === 0) for (const text of await screensInError()) errors.add(text);
+      await sleep(1500);
+    }
+    log(`flux arrêté après ${step} pas`);
+    // Convergence : la CIBLE a les lignes de la SOURCE, clé par clé, sans doublon.
+    const sent = columnsOf(cols).map(c => c.id);
+    const gap = async () => {
+      const [source, target] = await Promise.all([records(p.src.doc, 'Contacts'), records(p.dst.doc, 'Contacts')]);
+      const byKey = new Map(target.map(r => [r.id_sync, r]));
+      const keys = new Set(source.map(r => r.id_sync));
+      return {
+        source: source.length, cible: target.length, doublons: target.length - byKey.size,
+        manquantes: source.filter(r => !byKey.has(r.id_sync)).length,
+        differentes: source.filter(r => byKey.has(r.id_sync) && sent.some(c => (r[c] ?? '') !== (byKey.get(r.id_sync)[c] ?? ''))).length,
+        enTrop: target.filter(r => !keys.has(r.id_sync)).length,
+      };
+    };
+    const settled = g => !g.doublons && !g.manquantes && !g.differentes && !g.enTrop;
+    const stopped = Date.now();
+    let last = await gap();
+    while (!settled(last) && Date.now() - stopped < 240000) {
+      await sleep(3000);
+      last = await gap();
+    }
+    log(`convergence ${Math.round((Date.now() - stopped) / 1000)} s après l'arrêt : ${JSON.stringify(last)}`);
+    await sleep(75000);
+    const flow = meterReport(before, snap());
+    log(`FLUX de ${seconds} s (${step} envois, 75 s après) : ${flow.line} ; ${await actionNum() - actions} actions dans l'historique de la CIBLE`);
+    for (const text of await screensInError()) errors.add(text);
+    for (const text of errors) log(`ÉCRAN EN ERREUR : ${text}`);
+    assert.ok(settled(last), `la CIBLE n'a pas rejoint la SOURCE : ${JSON.stringify(last)}`);
+    assert.equal(errors.size, 0, 'aucun écran en erreur');
+    // Au repos, aucune page ne relit le journal (un passage toutes les cinq minutes au plus) ; avant, chaque invité le relisait à
+    // chaque minute. On tolère deux lectures en tout, toutes pages confondues.
+    assert.ok(rest.bytes < 2 * journalBytes + 1e6, `au repos, les pages ont reçu ${mega(rest.bytes)} Mo pour un journal de ${mega(journalBytes)} Mo`);
   },
 };
 

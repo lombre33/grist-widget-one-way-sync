@@ -61,7 +61,15 @@ nouvel état de départ et `tables` l'ensemble des tables touchées depuis `sinc
 d'état de départ, état que Grist ne connaît plus, table renommée, Grist muet). Un ensemble **vide** ne se rend que pour un
 état connu et sans changement : un état perdu ne doit jamais passer pour « rien n'a changé » (`tests/unit/doc-changes.test.mjs`).
 
-**Tout ce qui passe par REST est écrit une fois, dans `createRestPort`** (voir plus bas) : `selectRows`, `querySql`,
+**Fonction facultative, `pickRows(table, { filter, sort, limit })`** (`PORT_SHAPE.optional`, moteur 5.8.0) : quelques lignes d'une
+table, comme `fetchRows` les rend (un objet par ligne, `id` compris, colonnes cachées aussi), choisies par les valeurs de leurs
+colonnes (`filter` : `{ colonne: [valeurs] }`, `id` permis), rangées (`sort` : `'-id'`) et bornées (`limit`) ; **`null` dès que
+l'hôte ne sait pas** (refus, Grist muet). `setPort` ne l'exige pas : un port sans elle garde le rythme d'avant (un journal relu en
+entier chaque minute par une page qui ne peut pas tout lire du document). `createRestPort` la donne (route des enregistrements de
+Grist, avec les droits de la personne). C'est ce qui permet à la recopie de la CIBLE de ne lire qu'une ligne d'un journal tant que
+rien n'arrive, et de ne lire le journal entier qu'une fois par passage (voir « Recopie à plusieurs postes »).
+
+**Tout ce qui passe par REST est écrit une fois, dans `createRestPort`** (voir plus bas) : `selectRows`, `querySql`, `pickRows`,
 `journalStats`, `docChanges`, `isOwner`, les pièces jointes, les webhooks, les envois directs, `publicRecords`, `publicAccess`, `shareInfo`.
 Un hôte écrit `fetchRows`, `apply`, `readSchema`, `docIdentity`, `withLock`, `text`, `page`, `prefs`, et donne `http` à
 `createRestPort` pour le reste.
@@ -354,6 +362,41 @@ SOURCE plus ancienne refuse de même la réponse d'une CIBLE à la forme 2 ; les
 touchée (les lots se lisent dans le journal). **Règle pour la suite** : un changement qui peut faire mal lire un journal à un moteur plus ancien, sans que
 le code change, relève `CODE_FORMAT` dans la même version, et le moteur passe à la majeure suivante. Essais : `tests/unit/codes.test.mjs`,
 `engine-links.test.mjs` (refus des deux côtés, texte français et anglais, rien d'écrit chez celui qui refuse).
+
+## Recopie à plusieurs postes (5.8.0)
+
+Plusieurs personnes ouvrent la page du widget de la même CIBLE : chacune fait tourner la même boucle (`startAutoConsolidation`). Avant la 5.8.0, une
+page qui ne peut pas tout lire du document (tout éditeur non propriétaire : Grist lui refuse `/compare` et `/sql`, et les règles du widget suffisent
+à cela) relisait chaque journal **en entier** toutes les minutes, 10 s tant que des lignes arrivaient ; chaque page dépliait et recopiait de son côté, et
+deux pages pouvaient déplier le même envoi (versions en double, deux fois plus d'actions dans l'historique de Grist). Ce qui a changé, sans rien changer
+à ce qu'une page seule recopie :
+
+- **Coup d'œil** (`glance`, `openVerdict` de `logic/rhythm.js`, avec `pickRows` du port) : la plus récente ligne **ouverte** du journal
+  (`Sync_Applique` faux : envoi pas encore déplié, ou version pas encore recopiée), une requête de quelques octets quand rien n'attend. Une ligne
+  ouverte inconnue de la page vaut un passage ; rien de neuf, pas de lecture. Toutes les 10 s tant que des lignes arrivent, puis toutes les 30 s
+  (`LOOK_IDLE_MS`) ; une fois par minute, le coup d'œil lit aussi la dernière ligne du journal (ce qu'un autre poste a déjà recopié). Trois coups d'œil
+  sans réponse de suite : la page reprend dix minutes le rythme d'avant (`LOOK_OFF_MS`). Sans `pickRows` dans le port : le rythme d'avant, toujours.
+- **Avec la comparaison de Grist** (`docChanges`, propriétaires) : les propres écritures de la page ne valent plus un passage de plus
+  (`applyCount`, `watch.own`), et un journal changé (un envoi arrivé, ou le travail d'un autre poste) se vérifie par un coup d'œil avant
+  toute lecture ; une destination retouchée à la main est relue tout de suite, comme avant.
+- **Un journal n'est lu en entier qu'une fois par passage** : après le dépliage, seules les lignes nouvelles sont relues (par leur numéro, 200 au
+  plus, `PICK_MAX` ; au-delà, relecture entière) ; les marques que le passage écrit sont reportées sur sa copie (`markedRows`).
+- **Un seul poste déplie un envoi** (`claimActions` de `logic/journal.js`) : le lot d'écritures du dépliage commence par basculer `Sync_Applique` de
+  chaque ligne brute qu'il va retirer ; si un autre poste les a retirées, Grist refuse **tout** le lot (une écriture qui change une ligne disparue) et
+  la page ne déplie rien (`RACED`). Vérifié dans Grist 1.7.23 ; un Grist qui ne refuserait pas ramènerait au comportement d'avant (versions en double,
+  sans perte : la recopie est sans effet la seconde fois).
+- **Le pas laissé à qui travaille** (`YIELD_MS`, dix minutes renouvelées) : une page qui a perdu cette course, ou qui a vu une ligne attendue traitée par
+  un autre poste, attend un coup d'œil (10 s) avant de prendre un envoi qui vient d'arriver. Si l'autre poste est parti, elle le prend au coup d'œil
+  suivant, puis redevient celle qui travaille. Une page qui déplie perd ce retrait.
+- **Écran** : une page qui n'a pas fait le travail relit pour son affichage au plus une fois par minute (`scheduleRefresh`) ; `noteTable` signale un
+  changement quand l'historique montré change (`historyShape`), pour que l'hôte redessine.
+
+**Limites** : une réception par lien public garde le rythme d'avant ; une retouche à la main faite au même moment qu'une écriture d'un autre poste dans
+le journal est vue au passage d'affichage (une minute au plus) ; un changement qui ne touche que la note d'un journal (options) est vu par les autres
+postes au passage des cinq minutes ; le coup d'œil sur un envoi qui attend rend cette ligne entière (250 ko au plus) ; une requête par journal et par
+coup d'œil. Pour un hôte : rien à faire si son port vient de `createRestPort` ; `comparing()` et `looking()` (diagnostic) disent ce qui est en service.
+Essais : `tests/unit/engine-looks.test.mjs` (page qui ne peut pas comparer), `engine-looks-compare.test.mjs` (page qui compare), et le scénario
+`plusieursPersonnes` de `tests/e2e/charge.mjs` (un propriétaire et N invités sur une même CIBLE, octets lus et actions de l'historique).
 
 ## Ce que le moteur écrit dans un document
 
