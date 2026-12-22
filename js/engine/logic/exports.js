@@ -3,7 +3,7 @@
 // règles d'accès du lien public sont dans acl.js.
 import { AUTHOR_COL, DELETE_COL, EXPORT_COL, HEX16, KEY_COL, KIND, ORDER_COL, RECALC_COL, RESEND_COL, SCHEMA_COL, SENT_TYPE, SYNC_TABLE, TABLE_COL, TYPE_COL, is, parseJson } from './common.js';
 import { parseWebhookUrl } from './codes.js';
-import { rowFilter } from './filters.js';
+import { filterColumns, rowFilter } from './filters.js';
 import { columnOptions, ruleStyle, ruleStyles } from './options.js';
 import { currencyOf } from './docformat.js';
 import { parseRule, ruleRefs } from './rules.js';
@@ -176,9 +176,10 @@ const textExtras = ({ opts, fmt, doc, desc, tdesc, pos, fx, fd }) => ({
   ...(typeof fx === 'string' ? { fx } : {}),
   ...(typeof fd === 'string' && fd ? { fd } : {}),
 });
+// `was` : les noms que la colonne a portés dans la SOURCE (voir renames.js) ; absent tant qu'elle n'a pas été renommée.
 const columnText = (column, withOpts) => {
-  const { id, type, label, source, visible, as, link, list } = column;
-  const head = { id, type, label, source, visible, ...(as ? { as } : {}), ...(link ? { link } : {}), ...(link && list === true ? { list: true } : {}) };
+  const { id, type, label, source, visible, as, link, list, was } = column;
+  const head = { id, type, label, source, visible, ...(as ? { as } : {}), ...(link ? { link } : {}), ...(link && list === true ? { list: true } : {}), ...(Array.isArray(was) && was.length ? { was } : {}) };
   return withOpts ? { ...head, ...textExtras(column) } : head;
 };
 const schemaText = (columns, withOpts = true) => JSON.stringify(columns.map(column => columnText(column, withOpts)));
@@ -252,6 +253,14 @@ export function exportTables(rows, exportId) {
 // lignes de `_grist_Views_section` (la description d'une table s'y trouve), lues seulement si un export envoie
 // celle de sa table ou la mise en page de ses colonnes ; sans elles, la description de table envoyée reste telle quelle.
 // `fields` : lignes de `_grist_Views_section_field` (la mise en page, voir layout.js), lues seulement si un export l'envoie.
+// Une table d'export lit-elle une colonne qui n'existe plus (`live` : les colonnes de la table) ? Rien n'en part alors (voir
+// formulas.js) et seule la remise d'accord de l'export réécrit ce qu'il envoie (voir renames.js) : un passage parti d'un état lu
+// avant elle remettrait les anciens noms.
+export function readsMissing(live, { columns, filter }) {
+  const here = new Set(live.map(c => c.colId));
+  return [...columns.map(c => c.id), ...filterColumns(filter)].some(id => !here.has(id));
+}
+
 const SCHEMA_KINDS = [KIND.keys, KIND.lot, KIND.track, KIND.full, KIND.mark, KIND.files];
 export function optionsActions(rows, schema, doc = null, sections = null, fields = null) {
   const ids = [];
@@ -259,6 +268,7 @@ export function optionsActions(rows, schema, doc = null, sections = null, fields
   for (const exportId of new Set(rows.map(r => r[EXPORT_COL]))) {
     for (const { table, columns, filter } of exportTables(rows, exportId).filter(tb => schema.has(tb.table))) {
       const live = schema.columns(table);
+      if (readsMissing(live, { columns, filter })) continue;
       const here = new Map(live.map(c => [c.colId, c]));
       const extras = columns.some(c => c.fmt);
       const fresh = columns.map(({ opts, desc, ...c }) => {
@@ -478,9 +488,13 @@ export const returnExportTables = (note, schema) => exchangeTables(note.tables, 
 // Côté SOURCE (journal de retour) : colonnes reçues de l'autre document gardées, et leur
 // correspondance (colonne de l'autre document -> d'ici), lue dans leur nom ici (`as`) ; un choix
 // noté dans `map` l'emporte. L'autre document n'écrit que les colonnes que l'export d'ici envoie
-// pour cette table (`allowed`) : ni une colonne gardée pour soi, ni une colonne nouvelle.
-export function exchangeColumns(sent, allowed, map = {}) {
-  const target = c => map[c.id] || c.as || c.id;
+// pour cette table (`allowed`) : ni une colonne gardée pour soi, ni une colonne nouvelle. Une colonne que l'export d'ici a
+// renommée depuis (`aliases` : { ancien nom: nouveau }, ce que dit son `was`) est encore visée sous son ancien nom par ce que
+// l'autre document a envoyé avant de l'apprendre : elle arrive dans la colonne renommée (sinon cette saisie était perdue ici
+// sans un mot, vérifié dans un vrai Grist).
+export function exchangeColumns(sent, allowed, map = {}, aliases = {}) {
+  const named = c => map[c.id] || c.as || c.id;
+  const target = c => (allowed.has(named(c)) || !Object.hasOwn(aliases, named(c)) ? named(c) : aliases[named(c)]);
   const kept = sent.filter(c => allowed.has(target(c)));
   return { sent: kept, map: Object.fromEntries(kept.map(c => [c.id, target(c)])) };
 }

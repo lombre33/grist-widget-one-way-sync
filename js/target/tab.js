@@ -211,7 +211,7 @@ function cardStatus(group) {
   // Changements d'un Échange à valider, colonnes ou table déjà remplie qui attendent l'accord de la personne (voir structure.js).
   if (tables.some(r => r.pendingCount || (r.structure && (r.structure.adoption || r.structure.held.length)))) return ['review', 'pending'];
   const pass = state.results.get(journal) || {};
-  const incomplete = Object.keys({ ...note.missing, ...note.big, ...pass.tally }).length || pass.clock?.held || tables.some(r => r.files && (r.files.waiting || r.files.held));
+  const incomplete = Object.keys({ ...note.missing, ...note.big, ...pass.tally, ...note.absent }).length || pass.clock?.held || tables.some(r => r.files && (r.files.waiting || r.files.held));
   if (incomplete) return ['incomplete', 'pending'];
   // Les données sont à jour, mais le widget n'est sur la page d'aucune table reçue : il s'arrête dès qu'on les ouvre (voir widgetNotice).
   return widgetCandidates(group).length ? ['widget', 'pending'] : ['ok', 'ok'];
@@ -314,6 +314,8 @@ function gapNotes(group) {
   return [
     clockNote((state.results.get(group.journal) || {}).clock, group.journal),
     Object.entries(note.missing || {}).map(([table, n]) => message('warn', t('recv.missing', { table, n }))),
+    // La SOURCE a mis la table en attente : une colonne qu'elle envoie ou que son filtre lit n'existe plus chez elle.
+    Object.entries(note.absent || {}).map(([table, cols]) => el('div', { 'data-absent': table }, message('warn', t('recv.absent', { table, cols: cols.join(', '), n: cols.length })))),
     Object.entries((state.results.get(group.journal) || {}).tally || {}).map(([table, g]) => message('warn', brief(g.late ? 'recv.late' : 'recv.tally', { table, ...g, min: TALLY_GRACE_S / 60 }, tableKey(group.journal, table)))),
     Object.entries(note.big || {}).map(([table, keys]) => message('warn', t('recv.big', { table, n: keys.length }))),
     (note.tooBig || []).length ? message('warn', t('recv.tooBig', { tables: note.tooBig.join(', ') })) : null,
@@ -779,8 +781,8 @@ function gapBlock(group, entry) {
 // choisie pour chaque table. Chacune s'ouvre au clic sur son avant et son après. Tout est replié
 // par défaut.
 
-const STATE_ICON = { ajout: 'plus', modif: 'edit', suppression: 'minus', colonne: 'column', [REFUSED]: 'refuse' };
-const COUNTED = [...STATES, 'colonne', REFUSED];
+const STATE_ICON = { ajout: 'plus', modif: 'edit', suppression: 'minus', colonne: 'column', renom: 'column', [REFUSED]: 'refuse' };
+const COUNTED = [...STATES, 'colonne', 'renom', REFUSED];
 
 function stateCounts(items) {
   return el('span', { class: 'history-counts' }, COUNTED.map((st) => {
@@ -798,7 +800,7 @@ function when(at) {
 
 function historyRow(c, types, id) {
   const gone = c.state === 'suppression';
-  const label = c.state === 'colonne' ? t('recv.history.colLabel', { col: c.label }) : c.label;
+  const label = c.state === 'colonne' ? t('recv.history.colLabel', { col: c.label }) : c.state === 'renom' ? t('recv.history.renamed', c.rename) : c.label;
   const line = [
     changeHead({ ...c, label }, c.n ? t(gone ? 'recv.history.rowGone' : 'recv.history.row', { n: c.n }) : null),
     el('time', { class: 'chg-time', datetime: new Date(c.at * 1000).toISOString() }, when(c.at))];
@@ -823,7 +825,9 @@ function history(group) {
     const result = state.results.get(tableKey(group.journal, tb.table)) || {};
     // Une colonne ajoutée par la SOURCE prend place parmi les lignes, à son heure.
     const columns = (result.added || []).map(a => ({ at: a.at, key: `col:${a.col}`, state: 'colonne', label: a.col, n: null, detail: null }));
-    const items = [...columns, ...(result.recent || [])].sort((x, y) => y.at - x.at);
+    // Une colonne que la SOURCE a renommée aussi : elle arrive toujours dans la même colonne d'ici.
+    const renamed = (result.renamed || []).map(a => ({ at: a.at, key: `ren:${a.to}`, state: 'renom', label: a.col, rename: { col: a.col, from: a.from, to: a.to }, n: null, detail: null }));
+    const items = [...columns, ...renamed, ...(result.recent || [])].sort((x, y) => y.at - x.at);
     return { id: tableKey(group.journal, tb.table), dest: tb.dest, items, types: result.types || {} };
   });
   const all = tables.flatMap(tb => tb.items);

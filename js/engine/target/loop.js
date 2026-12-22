@@ -9,7 +9,7 @@ import {
 } from '../logic/common.js';
 import { exportTables, returnExportTables } from '../logic/exports.js';
 import {
-  awaitingPartner, claimActions, clockNotice, currentRows, destColumns, expandRows, hasSchema, isRaw, nextGaps, planPull, planPurge, planUnpack, rowsByTable, sentColumns, touchedTables,
+  awaitingPartner, claimActions, clockNotice, currentRows, destColumns, expandRows, hasSchema, isRaw, nextAbsent, nextGaps, planPull, planPurge, planUnpack, rowsByTable, sentColumns, touchedTables,
   unpackActions,
 } from '../logic/journal.js';
 import { copyColumns, destRefs, droppedColumns, exchangeRules, followRenames, keepTimes, manualEdits, planConsolidation, receivedColumns, refusedGaps, restoreActions, rowNumbers, writtenKeys, changedMeanwhile, unchangedGuard } from '../logic/consolidation.js';
@@ -22,9 +22,12 @@ import { decideLinks, fillLinks, linkActions, planLinks, resolveLinks, targetRow
 import { backfillActions, acknowledged, structureChanges } from '../logic/structure.js';
 import { adoptionPreview, adoptionStep } from '../logic/adopt.js';
 import { matchReport, mergeActions } from '../logic/match-report.js';
+import { columnAliases } from '../logic/renamed.js';
 import { formulaColumns } from './formulas.js';
 import { cardShape, driftResult, endedAt, exportShape, filesSummary, historyShape, nextSuspect, offersOf, tableResult, wrote } from '../logic/report.js';
 import { apply, applyCount, docChanges, docIdentity, fetchRows, isOwner, page, pickRows, prefs, publicRecords, readSchema, t, withLock } from '../port.js';
+import { retainCutoff } from '../logic/clean.js';
+import { forgetOld } from './forget.js';
 import { updateJournalNote, upgradeJournal } from './journals.js';
 import { moveNotes } from '../note-move.js';
 import { addDestColumnsActions, missingColumns, optionActions, receivedJournals, receivedKey, restyleOptionActions, valueChoiceActions } from '../logic/received.js';
@@ -137,8 +140,10 @@ let lastPass = 0; // début du dernier passage
 // Coup d'œil sur le document (voir due) : son état au coup d'œil précédent (`hash`), les journaux
 // et destinations du dernier passage (`tables`), ses journaux recopiés (`journals`), un journal en lien public (`pull`) ; `compare`
 // passe à faux si Grist refuse la comparaison, ou n'y répond pas trois fois de suite (`fails`). `own` : le dernier passage de cette
-// page a écrit dans le document (ce que Grist dira changé au coup d'œil suivant vient donc, au moins en partie, d'elle).
-const watch = { hash: '', tables: new Set(), journals: [], pull: false, compare: true, fails: 0, own: false };
+// page a écrit dans le document sans que le repère ait pu être remis après ses écritures (voir markOwnWrites) : ce que Grist dira
+// changé au coup d'œil suivant vient alors, au moins en partie, d'elle. `owed` : journaux touchés pendant le dernier passage, à
+// regarder au coup d'œil suivant.
+const watch = { hash: '', tables: new Set(), journals: [], pull: false, compare: true, fails: 0, own: false, owed: [] };
 export const comparing = () => watch.compare; // pour le diagnostic
 // Coup d'œil sur les journaux (voir glance) : ce que le dernier passage a laissé de chacun (`known`, voir journalMarks), les versions
 // qu'un autre poste est en train de recopier (`waited`), un passage dû au coup d'œil suivant (`again` : le dernier n'a pas tout fini),
@@ -289,14 +294,40 @@ const refreshDue = now => looks.refreshAt > 0 && now >= looks.refreshAt;
 // Grist a dit ce qui a changé (`touched`) ; `mine` : le dernier passage de cette page a écrit. Une destination ou le schéma changés
 // sans qu'un journal le soit : une retouche à la main, relue tout de suite (sauf si c'est l'écriture de cette page). Un journal
 // changé : un coup d'œil dit si une ligne attend cette page ; si c'est le travail d'un autre poste, l'écran suit plus tard.
+// `watch.owed` : journaux que le dernier passage de cette page a touchés ; une ligne a pu s'y déposer pendant lui, un coup d'œil le dit.
 async function afterCompare(touched, mine, now) {
+  const owed = watch.owed;
+  watch.owed = [];
   const journals = watch.journals.filter(journal => touched.includes(journal) || looks.waited.has(journal));
   if (looks.behind) scheduleRefresh(now);
-  if (!journals.length) return (!mine && touched.length > 0) || calmRefresh([], now);
-  const verdicts = await Promise.all(journals.map(journal => glance(journal, true)));
+  if (!journals.length && !mine && touched.length > 0) return true;
+  const looked = watch.journals.filter(journal => journals.includes(journal) || owed.includes(journal));
+  if (!looked.length) return calmRefresh([], now);
+  const verdicts = await Promise.all(looked.map(journal => glance(journal, true)));
   if (verdicts.some(v => v === 'work' || v === 'mute')) return true;
-  if (!mine || verdicts.includes('changed')) scheduleRefresh(now);
+  if ((journals.length && !mine) || verdicts.includes('changed')) scheduleRefresh(now);
   return calmRefresh(verdicts, now);
+}
+
+// Ce passage a écrit : l'état de Grist d'après ses écritures devient le repère des coups d'œil (une comparaison de plus, quelques
+// millisecondes). Sans cela, Grist disait au coup d'œil suivant « la table a changé » sans que la page sache si c'était elle, et une
+// retouche faite à la main dans les secondes qui suivaient une écriture de la page n'était relue qu'au passage de routine (QUIET_MS).
+// Ce que Grist dit changé depuis le repère précédent mêle les écritures du passage et ce qui est arrivé pendant lui : un journal est
+// regardé au coup d'œil suivant (`owed`), une destination que le passage a laissée telle quelle (`settled` ne garde que celles-là)
+// a été retouchée par quelqu'un d'autre : elle est relue au coup d'œil suivant. Sans réponse de Grist : comme avant (`own`).
+async function markOwnWrites(wrote) {
+  watch.own = wrote;
+  if (!wrote || !watch.compare || !watch.hash) return;
+  const changes = await docChanges(watch.hash).catch(() => null);
+  const touched = changes && changes.hash ? touchedTables(changes.tables, watch.tables) : null;
+  if (!touched) return;
+  Object.assign(watch, { hash: changes.hash, own: false, owed: watch.journals.filter(journal => touched.includes(journal)) });
+  for (const [key, was] of settled) {
+    const retouched = touched.includes(was.dest);
+    if (!retouched && !(was.deps || []).some(table => touched.includes(table))) continue;
+    settled.delete(key);
+    if (retouched) looks.again = true;
+  }
 }
 
 // L'écran est-il à refaire maintenant ? Pas tant qu'une ligne est laissée à un autre poste : il travaille, et un passage de cette
@@ -356,9 +387,13 @@ async function pull(note, journal) {
   const marks = await read(KIND.mark);
   const seen = JSON.stringify(marks.map(r => [r.fields[TABLE_COL], r.fields[LIST_COL]]).sort());
   if (pulled.get(journal) === seen) return false;
-  const { actions, tooBig } = planPull({ records: await read(KIND.full), journalRows: await fetchRows(journal), journalTable: journal });
+  const { actions, tooBig, absent } = planPull({ records: await read(KIND.full), journalRows: await fetchRows(journal), journalTable: journal });
   await apply(actions);
-  if (JSON.stringify(tooBig) !== JSON.stringify(note.tooBig || [])) await updateJournalNote(journal, n => ({ ...n, tooBig }), PASS_NOTE);
+  // Tables que la SOURCE a mises en attente (une colonne lue n'existe plus chez elle, voir renames.js) ; pas de clé sans attente.
+  const waits = Object.keys(absent).length ? absent : undefined;
+  if (JSON.stringify(tooBig) !== JSON.stringify(note.tooBig || []) || JSON.stringify(waits) !== JSON.stringify(note.absent)) {
+    await updateJournalNote(journal, n => ({ ...n, tooBig, absent: waits }), PASS_NOTE);
+  }
   pulled.set(journal, seen);
   return actions.length > 0;
 }
@@ -531,15 +566,20 @@ async function takenByOther(journal, removed) {
 async function noteArrivals(journal, note, { plan, forged, flood, rows }) {
   const rejected = plan.rejected + forged;
   const gaps = nextGaps(note, plan);
+  // Tables que la SOURCE a mises en attente (une colonne lue n'existe plus chez elle, voir renames.js) ; pas de clé sans attente.
+  // Par lien public, c'est la lecture des instantanés qui le note (voir pull) : rien n'y touche ici.
+  const viaLink = note.mode === 'public';
+  const absent = viaLink ? {} : nextAbsent(note.absent, plan.absent, note.tables.map(tb => tb.table));
+  const waits = viaLink ? note.absent : Object.keys(absent).length ? absent : undefined;
   if (rejected || flood) gaps.suspect = nextSuspect(note.suspect, rejected, flood, nowS());
   const ended = endedAt(note, plan, nowS());
   // Nombre de clés annoncé par la SOURCE pour chaque table (voir tally.js) ; pas de clé 'tally' sans annonce.
   const announced = withLate(nextTally(note.tally, plan.tally, note.tables.map(tb => tb.table)), note.tally, plan.recent, rows);
   const tally = Object.keys(announced).length ? announced : undefined;
   if (!gaps.suspect && ended === note.ended && JSON.stringify(gaps) === JSON.stringify({ missing: note.missing || {}, big: note.big || {} })
-    && JSON.stringify(tally) === JSON.stringify(note.tally)) return note;
-  await updateJournalNote(journal, n => ({ ...n, ...gaps, ended, tally }), PASS_NOTE);
-  return { ...note, ...gaps, ended, tally };
+    && JSON.stringify(tally) === JSON.stringify(note.tally) && JSON.stringify(waits) === JSON.stringify(note.absent)) return note;
+  await updateJournalNote(journal, n => ({ ...n, ...gaps, ended, tally, absent: viaLink ? n.absent : waits }), PASS_NOTE);
+  return { ...note, ...gaps, ended, tally, absent: waits };
 }
 
 // Les lignes en retard (voir tally.js) de chaque table annoncée : celles que la note garde déjà (`was`) et les dernières
@@ -583,7 +623,7 @@ async function prepareColumns(ctx, noted, tableRows) {
 // Les colonnes qui arrivent, celles effacées ici et celles qui manquent à la destination, ajoutées tout de suite.
 async function addColumns(ctx, noted, tableRows) {
   // La réception demande l'accord (`ask`) : les colonnes arrivées après coup attendent un clic (voir structure.js).
-  const received = receivedColumns(noted, tableRows, ctx.schema, ctx.allowedFor(noted.dest), Math.floor(nowS()), { hold: ctx.ask && !ctx.approve });
+  const received = receivedColumns(noted, tableRows, ctx.schema, ctx.allowedFor(noted.dest), Math.floor(nowS()), { hold: ctx.ask && !ctx.approve, aliases: ctx.aliasesFor(noted.dest) });
   const dropped = ctx.exchange ? [] : droppedColumns(received.entry, received.sent, ctx.schema.columns(received.entry.dest).map(c => c.colId));
   const kept = received.sent.filter(c => !dropped.some(([from]) => from === c.id));
   const added = [...addDestColumnsActions(ctx.schema, received.entry.dest, kept, received.entry.map), ...archiveColumn(ctx, received.entry.dest)];
@@ -829,7 +869,10 @@ async function copyContext(schema, journal, note, groups) {
   const exchange = note.mode === 'echange';
   const review = exchange && Boolean(note.retour);
   const rows = exchange ? await syncRows(schema) : [];
-  const own = review ? new Map(exportTables(rows, note.export).map(tb => [tb.table, new Set(tb.columns.map(c => c.id))])) : null;
+  const sentHere = review ? exportTables(rows, note.export) : [];
+  const own = review ? new Map(sentHere.map(tb => [tb.table, new Set(tb.columns.map(c => c.id))])) : null;
+  // Colonnes que l'export d'ici a renommées : le participant les vise encore sous l'ancien nom tant qu'il ne l'a pas appris.
+  const renamedHere = new Map(sentHere.map(tb => [tb.table, columnAliases(tb.columns)]));
   const swap = rows.find(r => r[EXPORT_COL] === note.export && r[TYPE_COL] === KIND.swap) || null;
   const lots = new Map(rows.filter(r => r[EXPORT_COL] === note.export && r[TYPE_COL] === KIND.lot).map(r => [r[TABLE_COL], r]));
   if (review) await clearFixMarks([...lots.values()]);
@@ -847,6 +890,7 @@ async function copyContext(schema, journal, note, groups) {
     rules: review ? exchangeRules(readSourceNote(schema).exports.find(e => e.id === note.export)) : null,
     decisions: new Map([...choices].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [Number(k.slice(prefix.length)), v])),
     allowedFor: dest => (own ? own.get(dest) || new Set() : null),
+    aliasesFor: dest => renamedHere.get(dest) || {},
   };
 }
 
@@ -856,8 +900,9 @@ async function copyContext(schema, journal, note, groups) {
 // pendant le passage (fenêtres de l'onglet) reste.
 async function saveEntries(journal, updates) {
   if (!updates.size) return;
-  const noted = ({ dest, map, match, refs, dropped, addedCols, waiting, own, linked, styled, sourceDoc, sends, described, laid, tabled, ack, adopted }) => JSON.parse(JSON.stringify({
-    dest, map, match, refs, dropped, addedCols, waiting, own, linked, styled, sourceDoc, sends, described, laid, tabled, ack, adopted,
+  // `columns` et `renamedCols` : une colonne renommée à la SOURCE est suivie (voir renamed.js), l'entrée la connaît sous son nouveau nom.
+  const noted = ({ dest, map, match, refs, dropped, addedCols, waiting, own, linked, styled, sourceDoc, sends, described, laid, tabled, ack, adopted, columns, renamedCols }) => JSON.parse(JSON.stringify({
+    dest, map, match, refs, dropped, addedCols, waiting, own, linked, styled, sourceDoc, sends, described, laid, tabled, ack, adopted, columns, renamedCols,
   }));
   const merged = n => ({ ...n, tables: n.tables.map(tb => (updates.has(tb.table) ? { ...tb, dropped: undefined, waiting: undefined, sends: undefined, ...noted(updates.get(tb.table)) } : tb)) });
   await followExchange(await updateJournalNote(journal, merged, PASS_NOTE));
@@ -954,7 +999,7 @@ function tallyReport(journal, note, groups, pending) {
   const out = {};
   const off = pending || note.mode === 'echange' || note.mode === 'public' || note.archive;
   for (const tb of note.tables) {
-    const explained = (note.missing || {})[tb.table] > 0 || ((note.big || {})[tb.table] || []).length > 0;
+    const explained = (note.missing || {})[tb.table] > 0 || ((note.big || {})[tb.table] || []).length > 0 || ((note.absent || {})[tb.table] || []).length > 0;
     const gap = off ? null : tallyGap((note.tally || {})[tb.table], groups.get(tb.table) || [], explained);
     if (tallyDue(tallySeen, tableKey(journal, tb.table), gap, nowS())) out[tb.table] = gap;
   }
@@ -1005,12 +1050,15 @@ async function consolidate(schema, { journal, note: noteBefore }, owner) {
   // Ce passage a écrit autre chose que l'ordinaire, ou n'a pas tout déplié : le suivant vient au prochain coup d'œil (voir plainly).
   if (unpacked.left || applyCount() - writesBefore > plainWrites) looks.again = true;
   const purged = new Set(removedIds(purge, journal));
-  looks.known.set(journal, journalMarks(after.filter(r => !purged.has(r.id)), unpacked.firstRaw));
+  const left = after.filter(r => !purged.has(r.id));
+  // Durée de conservation de la réception : ce qui a dépassé l'âge est vidé (une ligne vidée porte un sceau neuf, vérifié au passage suivant).
+  await forgetOld(journal, note, left, trust.seal, actions => plainly(() => apply(actions)));
+  looks.known.set(journal, journalMarks(left, unpacked.firstRaw));
   // Tout ce qui est ouvert est maintenant connu de cette page : elle n'attend plus aucune ligne d'un autre poste.
   looks.waited.delete(journal);
   const afterGroups = rowsByTable(expandRows(after));
   return {
-    rows: after.length, note, tables: tables.map(tb => tableResult(tb, afterGroups, Math.max(state.lastVisit || 0, note.histo || 0))),
+    rows: after.length, note, tables: tables.map(tb => tableResult(tb, afterGroups, Math.max(state.lastVisit || 0, note.histo || 0, retainCutoff(note, nowS())))),
     tally: tallyReport(journal, note, rowsByTable(after), unpacked.left > 0 || Boolean(unpacked.clock?.held)),
     clock: unpacked.clock,
   };
@@ -1034,7 +1082,7 @@ function clockReport(journal, seen, at) {
 function notePass(journal, pass, before, offersBefore, at) {
   // Ce que la carte montre du journal : lignes manquantes, trop grosses, arrivées suspectes, fin.
   const clock = clockReport(journal, pass.clock, at);
-  const gaps = JSON.stringify([pass.note.missing, pass.note.big, pass.note.suspect, pass.note.ended, pass.tally, clock]);
+  const gaps = JSON.stringify([pass.note.missing, pass.note.big, pass.note.suspect, pass.note.ended, pass.tally, clock, pass.note.absent]);
   state.results.set(journal, { at, rows: pass.rows, gaps, tally: pass.tally, clock });
   const tablesChanged = pass.tables.map(tb => noteTable(journal, tb, at)).some(Boolean);
   return tablesChanged || !before || Boolean(before.error) || !before.rows !== !pass.rows || before.gaps !== gaps
@@ -1054,6 +1102,7 @@ async function passAll() {
   lastPass = Date.now();
   const writesBefore = applyCount();
   Object.assign(looks, { again: false, refreshAt: 0, behind: false });
+  watch.owed = [];
   choices = new Map(decided);
   let schema = await readSchema();
   let upgraded = false;
@@ -1100,7 +1149,7 @@ async function passAll() {
   }
   for (const k of choices.keys()) decided.delete(k);
   choices = new Map();
-  watch.own = applyCount() > writesBefore;
+  await markOwnWrites(applyCount() > writesBefore);
   return changed;
 }
 

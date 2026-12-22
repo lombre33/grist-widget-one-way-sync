@@ -7,7 +7,8 @@ import {
 import { REFUSED, STATES, compareOrder, compareVersion, completeLists, destColumns, lastMark, latestByKey, pendingLists, sentColumns } from './journal.js';
 import { exchangeColumns } from './exports.js';
 import { noteSent, sentElements } from './descriptions.js';
-import { candidatePool } from './match-key.js';
+import { candidatePool, jointKey, matchColumns, matchNote, matchValues } from './match-key.js';
+import { followSourceRenames } from './renamed.js';
 import { keyPrefix } from './tally.js';
 
 // Échange, chez le document qui l'administre : ce qu'il fait de chaque type de changement reçu d'un
@@ -52,7 +53,7 @@ export function followRenames(entry, schema) {
     if (renamed.has(to)) map[id] = renamed.get(to);
   }
   const next = { ...entry, dest, map };
-  if (entry.match) next.match = renamed.get(entry.match) || entry.match;
+  if (matchColumns(entry.match).length) next.match = matchNote(matchColumns(entry.match).map(col => renamed.get(col) || col));
   return next;
 }
 
@@ -196,8 +197,9 @@ export function restoreActions(edits, destTable, copyCols) {
 // candidatePool : valeur exacte d'abord, puis valeur tolérante aux espaces insécables, à la casse, aux accents décomposés…).
 function indexDest(destRows, matchCol) {
   const keyed = destRows.filter(r => !isBlank(r[KEY_COL]));
-  const unkeyed = matchCol ? destRows.filter(r => isBlank(r[KEY_COL]) && !isBlank(r[matchCol])) : [];
-  return { byKey: groupBy(keyed, r => r[KEY_COL]), unkeyed: candidatePool(unkeyed, matchCol) };
+  const cols = matchColumns(matchCol);
+  const unkeyed = cols.length ? destRows.filter(r => isBlank(r[KEY_COL]) && jointKey(matchValues(r, cols))) : [];
+  return { byKey: groupBy(keyed, r => r[KEY_COL]), unkeyed: candidatePool(unkeyed, cols) };
 }
 
 // Clés parties de la SOURCE d'après les listes pas encore traitées : absentes de la liste la plus
@@ -273,7 +275,7 @@ function versionEffect(ctx, key, version, gone) {
   if (isTrue(version.row[DELETE_COL]) || gone.has(key)) return deletionEffect(ctx, version, here);
   if (ctx.archived.has(key)) return 'modif'; // ligne gardée en archive, revenue à la SOURCE
   // Sans clé ici : un ajout, ou le rattachement d'une ligne sans clé (colonne commune).
-  if (!here) return ctx.matchFrom && ctx.dest.unkeyed.has(version.row[ctx.matchFrom]) ? 'modif' : 'ajout';
+  if (!here) return ctx.matchFrom && ctx.dest.unkeyed.has(matchValues(version.row, ctx.matchFrom)) ? 'modif' : 'ajout';
   return withoutEffect(ctx, version, here) ? '' : 'modif';
 }
 
@@ -291,7 +293,7 @@ function writeEffect(ctx, plan, key, version, state) {
   const here = ctx.dest.byKey.get(key);
   if (isTrue(version.row[DELETE_COL]) && !ctx.hub && (state === 'suppression' || state === LEFT)) plan.gone.add(key);
   if (!state || state === LEFT || plan.gone.has(key)) return state;
-  const row = !here && ctx.matchFrom ? ctx.dest.unkeyed.take(version.row[ctx.matchFrom]) : null;
+  const row = !here && ctx.matchFrom ? ctx.dest.unkeyed.take(matchValues(version.row, ctx.matchFrom)) : null;
   if (row) {
     plan.attached.push([row, version]);
     noteReplaced(plan, ctx.copyCols, version, row);
@@ -510,12 +512,19 @@ export function planConsolidation({
   };
 }
 
+// Colonnes du journal qui portent les valeurs de rattachement, dans l'ordre des colonnes d'ici choisies (`matchCol` : une ou
+// plusieurs, voir matchColumns) ; null sans rattachement, ou si l'une d'elles ne reçoit aucune colonne envoyée (rien à comparer).
+function matchSources(copyCols, matchCol) {
+  const from = matchColumns(matchCol).map(col => (copyCols.find(([, to]) => to === col) || [])[0]);
+  return from.length && from.every(Boolean) ? from : null;
+}
+
 // Ce que la recopie d'une table sait d'elle (voir planConsolidation). Le document qui administre
 // un Échange à plusieurs a toujours la case Supprime.
 function consolidationContext({ journalRows, copyCols, matchCol, exchange, hub, deleteCol, rules }, dest) {
   return {
     dest, copyCols, exchange, hub: exchange && hub, deleteCol: exchange && (deleteCol || hub), rules: exchange ? rules : null,
-    matchFrom: copyCols.find(([, to]) => to === matchCol)?.[0],
+    matchFrom: matchSources(copyCols, matchCol),
     applied: latestByKey(journalRows.filter(r => isTrue(r[APPLIED_COL]) && !isTrue(r[DELETE_COL]))),
   };
 }
@@ -572,14 +581,18 @@ function planRemovals({ plan, dest, destRows, archived }) {
 // est notée pour l'historique (`addedCols`, à l'heure `now`, en secondes).
 // `hold` (la réception demande l'accord de la personne, voir structure.js) : les colonnes arrivées après coup ne sont
 // ni rangées ni recopiées ; elles sont rendues dans `held`, `all` garde toutes les colonnes envoyées.
-export function receivedColumns(entry, tableRows, schema, allowed, now, { hold = false } = {}) {
+// Une colonne que la SOURCE a renommée (elle dit son ancien nom, voir renamed.js) n'est pas une colonne de plus : elle arrive
+// dans la même colonne d'ici, sans accord à demander. Pas pour le journal de retour d'un Échange, qui suit les noms d'ici (`as`,
+// et `aliases` : les anciens noms des colonnes que l'export d'ici a renommées, voir exchangeColumns).
+export function receivedColumns(entry, tableRows, schema, allowed, now, { hold = false, aliases = {} } = {}) {
   let sent = sentColumns(tableRows, entry.columns || []);
+  if (!allowed) entry = followSourceRenames(entry, sent, now);
   const doc = (sent.find(c => c.doc) || {}).doc; // langue et monnaie du document de la SOURCE, si elle les envoie
   const sends = sentElements(sent); // ce que l'export envoie en plus des données (voir descriptions.js)
   const { tableNote } = noteSent(sent);
   let next = entry;
   if (allowed) {
-    const kept = exchangeColumns(sent, allowed, entry.map);
+    const kept = exchangeColumns(sent, allowed, entry.map, aliases);
     sent = kept.sent;
     next = { ...entry, map: kept.map };
   }

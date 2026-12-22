@@ -2,7 +2,7 @@
 // que celles-là et dit les autres.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IDLE_SHOWN, idleText, keptMatch, matchChoices } from '../../js/target/match.js';
+import { IDLE_SHOWN, idleText, matchChoices, matchFields } from '../../js/target/match.js';
 import { format } from '../../js/i18n.js';
 
 const HERE = ['Code', 'Libelle', 'Courriel', 'Telephone'];
@@ -32,9 +32,11 @@ test('rien envoyé, rien reçu : aucune colonne à proposer, toutes sont dites',
 });
 
 test('le choix qui ne reçoit plus rien est retiré, les autres restent', () => {
-  assert.equal(keptMatch('Code', ['Code', 'Libelle']), 'Code');
-  assert.equal(keptMatch('Code', ['Libelle']), '', 'la colonne ne reçoit plus rien : « Ne pas rattacher »');
-  assert.equal(keptMatch('', ['Code']), '');
+  assert.deepEqual(matchFields(['Code', '', ''], ['Code', 'Libelle']).kept, ['Code']);
+  const gone = matchFields(['Code', '', ''], ['Libelle']);
+  assert.deepEqual(gone.kept, [], 'la colonne ne reçoit plus rien : « Ne pas rattacher »');
+  assert.deepEqual(gone.lost, ['Code'], 'et c\'est dit');
+  assert.deepEqual(matchFields(['', '', ''], ['Code']).kept, []);
 });
 
 test('l\'avis dit les premières colonnes qui ne reçoivent rien, puis « … »', () => {
@@ -52,4 +54,29 @@ test('les textes disent la colonne et quoi faire', () => {
     assert.match(format(lang, 'recv.match.idle', { cols: 'Libelle, Courriel' }), /Libelle, Courriel/);
     assert.match(format(lang, 'recv.match.lost', { col: 'Code' }), /Code/);
   }
+});
+
+test('plusieurs colonnes : le champ suivant ne se montre qu\'après un choix, et ne propose pas les colonnes déjà prises', () => {
+  const offered = ['Nom', 'Prenom', 'Annee', 'Code'];
+  const none = matchFields(['', '', ''], offered);
+  assert.deepEqual(none.fields.map(f => f.shown), [true, false, false]);
+  const one = matchFields(['Nom', '', ''], offered);
+  assert.deepEqual(one.fields.map(f => f.shown), [true, true, false]);
+  assert.deepEqual(one.fields[1].offered, ['Prenom', 'Annee', 'Code']);
+  const three = matchFields(['Nom', 'Prenom', 'Annee'], offered);
+  assert.deepEqual(three.kept, ['Nom', 'Prenom', 'Annee']);
+  assert.deepEqual(three.fields.map(f => f.shown), [true, true, true]);
+  assert.deepEqual(three.fields[2].offered, ['Annee', 'Code']);
+  assert.equal(three.fields.length, 3, 'trois colonnes au plus');
+});
+
+test('plusieurs colonnes : la suite s\'arrête au premier champ sans choix valable', () => {
+  const offered = ['Nom', 'Prenom', 'Annee'];
+  assert.deepEqual(matchFields(['', 'Prenom', 'Annee'], offered).kept, [], '« Ne pas rattacher » en tête : plus rien');
+  assert.deepEqual(matchFields(['Nom', '', 'Annee'], offered).kept, ['Nom']);
+  assert.deepEqual(matchFields(['Nom', 'Nom', 'Annee'], offered).kept, ['Nom'], 'une colonne ne sert qu\'une fois');
+  const lost = matchFields(['Nom', 'Code', 'Annee'], offered);
+  assert.deepEqual(lost.kept, ['Nom'], 'la deuxième ne reçoit plus rien : elle part, la troisième avec elle');
+  assert.deepEqual(lost.lost, ['Code']);
+  assert.deepEqual(lost.fields.map(f => [f.shown, f.value]), [[true, 'Nom'], [true, ''], [false, '']]);
 });

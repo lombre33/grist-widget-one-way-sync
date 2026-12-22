@@ -52,6 +52,8 @@ body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font-ui)
 input, select, textarea, button { font-family: var(--font-ui); font-size: 14px; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .hidden { display: none !important; }
+.match-more { display: grid; gap: 4px; margin-top: 8px; }
+.retain-row { display: grid; gap: 4px; margin-top: 4px; }
 .muted { color: var(--text-muted); }
 .small { font-size: 12.5px; }
 .text-danger { color: var(--danger-ink); }
@@ -386,6 +388,7 @@ summary { min-height: 24px; box-sizing: border-box; }
 .chg-modif { --chg: var(--accent-ink); --chg-soft: var(--accent-soft); }
 .chg-suppression { --chg: var(--danger-ink); --chg-soft: var(--danger-soft); }
 .chg-colonne { --chg: var(--good); --chg-soft: var(--good-soft); }
+.chg-renom { --chg: var(--accent-ink); --chg-soft: var(--accent-soft); }
 .chg-refus { --chg: var(--warn); --chg-soft: var(--warn-soft); }
 .chg { color: var(--chg); background: var(--chg-soft); }
 .history-table { margin-top: 8px; }

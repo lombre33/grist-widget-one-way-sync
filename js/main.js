@@ -16,6 +16,7 @@ import { roleGuide } from './guide.js';
 import { accessHelp, tutorialView } from './tutorial.js';
 import { isOwnerHere, lostSynchro, reinforceFacts, refreshSource, renderSource } from './source/tab.js';
 import { markServedToResend, startAutoCatchUp } from './engine/source/resend.js';
+import { repairFrozen } from './engine/source/renames.js';
 import { receiveOffered, refreshTarget, reinforceReceptions, renderTarget } from './target/tab.js';
 import { newsSeen, openNews } from './news.js';
 import { consolidateAll, startAutoConsolidation } from './engine/target/loop.js';
@@ -234,7 +235,7 @@ async function start() {
   }
 
   startAutoConsolidation(refreshTarget);
-  startAutoCatchUp(refreshSource);
+  startAutoCatchUp(refreshSource, { frozen: repairFrozen });
   startOfferNotice($('offer'), useOffer);
   try {
     await openFirstScreen();

@@ -7,7 +7,7 @@ import { maskKey } from '../engine/logic/codes.js';
 import { conditionExport, driftDetails, exportDrift, exportEmail, exportStatus, exportTables, failureStatus, hookBusy, hookErrorKey, hookJournal, hookStatus, hooksOf, NO_UNBLOCK, queueBlocker, readTables } from '../engine/logic/exports.js';
 import { editorsEditStructure, hiddenTables } from '../engine/logic/acl.js';
 import { STATES, parseLot } from '../engine/logic/journal.js';
-import { eventsOf, recentDrops, vanishedRecipients } from '../engine/logic/notes.js';
+import { eventsOf, recentDrops, recentGone, vanishedRecipients } from '../engine/logic/notes.js';
 import { exchangeRules } from '../engine/logic/consolidation.js';
 import { listDue, lotLate, parseCharge, trackedCounts } from '../engine/logic/resend.js';
 import { flowMoves } from '../engine/logic/health.js';
@@ -22,6 +22,8 @@ import { catchUp, currentCharge, flowOf, resendTables } from '../engine/source/r
 import { exportEstimate } from '../engine/source/estimate.js';
 import { newColumns } from '../engine/logic/new-columns.js';
 import { autoSendNewColumns, baselineNewColumns, dismissNewColumns, sendNewColumns } from '../engine/source/new-columns.js';
+import { renamePlan, stuckTables } from '../engine/logic/renames.js';
+import { baselineColumnRefs, repairRenames } from '../engine/source/renames.js';
 import { driftNotice, newColumnsNotice } from './new-columns.js';
 import { checkHooks, hookCheck, personLabel } from '../engine/source/hook-check.js';
 import { canReinforce, invitationState, startReinforcement } from '../engine/source/invite.js';
@@ -138,7 +140,10 @@ function exportState(id, { note, rows, schema, acl, recipients }) {
     ...exportDrift(schema, tables),
     // Le détail de ces colonnes, et celles ajoutées depuis l'enregistrement (voir new-columns.js) : jamais pour un Échange.
     details: driftDetails(schema, tables),
-    fresh: entry.retour || entry.echange ? [] : newColumns(schema, tables, entry.known),
+    fresh: entry.retour || entry.echange ? [] : newColumns(schema, tables, entry.known, entry.refs),
+    // Colonnes renommées ou supprimées que l'export lit encore (voir renames.js), et les tables qui attendent la personne.
+    renames: entry.retour ? [] : renamePlan(schema, tables, entry.refs),
+    stuck: entry.retour ? [] : stuckTables(tables, renamePlan(schema, tables, entry.refs)),
   };
 }
 
@@ -199,6 +204,14 @@ async function upgradeSource(state) {
   if (state.ownerOnly || !ownsSync(state.schema)) return state;
   let current = state;
   if (await ensureSyncTable(current.schema, current.rows)) current = await loadState();
+  // Colonnes renommées ou supprimées dans les tables d'un export : l'export est remis d'accord AVANT que MajLe ne refasse la liste
+  // des colonnes qu'elle suit, qui est le témoin d'un renommage (voir renames.js). L'état est relu même si rien n'a été enregistré
+  // ici : pendant que ce passage attendait son tour, la boucle de rattrapage de la page (ou une autre page) a pu le faire, et la
+  // suite travaillerait sur les anciens noms.
+  if (current.exports.some(exp => exp.renames.length)) {
+    await repairRenames(current.exports).catch(noteError);
+    current = await loadState();
+  }
   if (await refreshMajLe(current.schema, current.rows)) current = await loadState();
   if (await refreshOptions(current.schema, current.rows)) current = await loadState();
   if (await protectMemos()) current = await loadState(); // fiches des destinataires hors du mémo des webhooks (lisible par tous)
@@ -207,6 +220,7 @@ async function upgradeSource(state) {
   if (await watchRows(current.note, trackedCounts(current.rows), recipientsOf)) current = await loadState();
   // Colonnes ajoutées aux tables d'un export : la référence se pose sans rien dire, et un export qui les envoie seul le fait (voir new-columns.js).
   if (await baselineNewColumns(current.exports)) current = await loadState();
+  if (await baselineColumnRefs(current.exports)) current = await loadState();
   if (await autoSendNewColumns(current.exports).catch(noteError)) current = await loadState();
   catchUp(refreshSource);
   return current;
@@ -318,13 +332,25 @@ const exportNotes = (exp, newColumnsActions) => [
   exp.hidden.length ? message('err', t('send.public.hiddenNow', { tables: exp.hidden.join(', ') })) : null,
   exp.structure ? message('warn', t('send.renforce.structure')) : null,
   exp.lost.length ? message('warn', [t('send.export.lost', { tables: exp.lost.join(', ') }), ...(exp.lost.some(table => table.includes('_summary_')) ? [t('send.export.lost.summary')] : [])].join(' ')) : null,
+  ...stuckNotices(exp),
   driftNotice(exp),
+  ...goneNotices(exp),
   newColumnsNotice(exp, newColumnsActions),
   filesPending(exp.id) ? message('info', t('send.files.pending', { n: filesPending(exp.id) })) : null,
   exp.retour ? message('info', t('send.exchange.managed')) : null,
   exp.echange && !exp.retour ? el('p', { class: 'muted small' }, exp.recipients.length > 1 ? t('send.exchange.hub', { n: exp.recipients.length }) : t('send.exchange.with')) : null,
   exp.echange && !exp.retour ? rulesLine(exp) : null,
 ];
+
+// Tables dont rien ne part tant que la personne n'a pas revu l'export (voir stuckTables) : le filtre lit une colonne qui n'existe
+// plus (il n'est jamais desserré), ou aucune des colonnes envoyées n'existe plus.
+const stuckNotices = exp => (exp.stuck || []).map(({ table, lost, dropped, empty }) => el('div', { 'data-stuck': table }, message('err',
+  t(lost.length ? 'send.stuck.filter' : 'send.stuck.empty', { cols: (lost.length ? lost : dropped).join(', '), n: (lost.length ? lost : dropped).length }),
+  t('send.stuck.title', { table, empty: empty ? 1 : 0 }))));
+
+// Colonnes que l'export a quittées parce qu'elles n'existent plus (voir repairRenames) : dit un jour, avec le geste si c'était un renommage.
+const goneNotices = exp => recentGone(exp.events, nowS()).map(g => el('div', { 'data-gone': `${g.table}.${g.col}` }, message('warn',
+  t('send.gone.body', { date: dateText(g.at * 1000) }), t('send.gone.title', { table: g.table, col: g.col }))));
 
 const tablesLine = exp => exp.tables.map(tb => t(tb.filter ? 'send.export.tableFiltered' : 'send.export.table',
   { table: tb.table, n: tb.columns.length, filter: filterSummary(tb.filter) })).join(' · ') || '—';
@@ -415,9 +441,14 @@ function keyNotice(exp, state) {
 // le webhook, sans le widget, donc sans événement ici. Cette ligne n'est pas un événement de la note (elle n'est pas comptée dans le
 // titre) : elle est relue toutes les 30 s page ouverte (voir tickFlows) et se met à jour sur place.
 const eventsOpen = new Set();
+// Une colonne suivie ou partie dit sa table et ses noms dans `who` (`Table.Colonne[.NouveauNom]`, voir recordPlan).
+const columnEvent = (e) => {
+  const [table = '', col = '', to = ''] = String(e.who || '').split('.');
+  return e.kind === 'colRename' || e.kind === 'colGone' ? { table, col, to } : {};
+};
 const eventLine = e => el('li', { class: 'send-event' },
   el('time', { class: 'chg-time', datetime: new Date(e.at * 1000).toISOString() }, dateText(e.at * 1000)),
-  el('span', {}, t(`send.history.${e.kind}`, { who: e.who || '—', n: e.n || 0 })));
+  el('span', {}, t(`send.history.${e.kind}`, { who: e.who || '—', n: e.n || 0, ...columnEvent(e) })));
 
 // Remplit (ou cache) la ligne du dernier envoi ordinaire d'un export, à partir de l'état de ses destinataires.
 function fillLast(row, recipients) {

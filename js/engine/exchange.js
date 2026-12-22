@@ -14,6 +14,7 @@ import {
   endRows, exportHooks, pruneKeys, putRecipientKey, readSourceNote, rememberDest, removeExport, saveExport, setOnlyKey, syncRows, updateSourceNote,
 } from './source/synchro.js';
 import { receivedJournals } from './logic/received.js';
+import { returnRenames, withWas } from './logic/renames.js';
 
 const PENDING_LABEL = 'retour'; // clé de retour, le temps de créer son webhook
 
@@ -32,7 +33,10 @@ export async function wireExchange(note, retour = '', key = '') {
   // Jamais par-dessus un export d'ici qui n'est pas ce retour (voir readInvitation, target/wizard.js).
   const local = readSourceNote(schema).exports.find(e => e.id === note.export);
   if (local && !local.retour) throw new Error('exportTaken');
-  await saveExport(note.export, returnExportTables(note, schema), { swap: true });
+  // Une colonne d'ici renommée dit son ancien nom (voir returnRenames).
+  const tables = returnExportTables(note, schema);
+  const before = exportTables(await syncRows(schema), note.export);
+  await saveExport(note.export, withWas(tables, before, returnRenames(tables, before)), { swap: true });
   await updateSourceNote((n) => {
     const was = n.exports.find(e => e.id === note.export) || { at: nowS() };
     return putExport(n, { ...was, id: note.export, name: note.name, echange: true, retour: true });

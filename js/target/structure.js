@@ -31,7 +31,7 @@ function adoptions(group) {
 function adoptionBlock(item) {
   const lines = [
     item.added ? t('recv.adopt.add', { n: item.added }) : null,
-    item.attached ? t('recv.adopt.attach', { n: item.attached, match: item.match }) : null,
+    item.attached ? t('recv.adopt.attach', { n: item.attached, match: item.match, cols: item.match.split(' + ').length }) : null,
     item.overwritten ? t('recv.adopt.over', { n: item.overwritten }) : null,
     item.filled ? t('recv.adopt.fill', { n: item.filled }) : null,
     item.untouched ? t('recv.adopt.untouched', { n: item.untouched }) : null,

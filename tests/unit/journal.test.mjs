@@ -126,7 +126,7 @@ test('CIBLE : dépliage des listes et des lots dans l\'ordre d\'arrivée, lignes
   assert.deepEqual(values.Sync_Recu, [102, 102, 103, 104, 105]);
   assert.deepEqual(values.Synchro_Donnees.slice(0, 3), ['{"Nom":"A"}', '{"Nom":"C"}', '{"Nom":"B"}']);
   assert.deepEqual(actions[1], ['BulkRemoveRecord', 'J', [2, 3, 4, 5, 6]]);
-  assert.deepEqual(planUnpack(rows.slice(0, 1), 'J'), { added: [], removed: [], actions: [], missing: {}, big: {}, arrived: {}, resent: [], tally: {}, recent: {}, rejected: 0, left: 0 });
+  assert.deepEqual(planUnpack(rows.slice(0, 1), 'J'), { added: [], removed: [], actions: [], missing: {}, big: {}, arrived: {}, resent: [], tally: {}, recent: {}, absent: {}, rejected: 0, left: 0 });
   const empty = raw(10, 'cles', { Synchro_Ids: '', Synchro_Colonnes: '' });
   assert.deepEqual(planUnpack([empty], 'J').actions, [['BulkRemoveRecord', 'J', [10]]], 'liste vide sans colonnes : rien à garder');
   const seaux = '{"t": 1, "seaux": {"3": ["a"]}}';
@@ -256,9 +256,12 @@ test('lien public : seules les versions nouvelles et une liste changée entrent 
   const removed = planPull({ records: [full(both.slice(0, 1))], journalRows, journalTable: 'J' });
   assert.deepEqual(removed.actions, [['AddRecord', 'J', null, { Synchro_Table: 'Contacts', Synchro_Ids: 'ids:a', Synchro_Colonnes: schema }]]);
   const other = { id: 2, fields: { ...full(both).fields, Synchro_Type: 'lot' } };
-  assert.deepEqual(planPull({ records: [other], journalRows, journalTable: 'J' }), { actions: [], tooBig: [] }, 'seules les lignes « complet » comptent');
+  assert.deepEqual(planPull({ records: [other], journalRows, journalTable: 'J' }), { actions: [], tooBig: [], absent: {} }, 'seules les lignes « complet » comptent');
   const big = { id: 3, fields: { ...full([]).fields, Synchro_Lot: JSON.stringify({ lignes: [], total: 90000, trop: true }) } };
-  assert.deepEqual(planPull({ records: [big], journalRows, journalTable: 'J' }), { actions: [], tooBig: ['Contacts'] }, 'instantané trop gros : rien n\'est effacé');
+  assert.deepEqual(planPull({ records: [big], journalRows, journalTable: 'J' }), { actions: [], tooBig: ['Contacts'], absent: {} }, 'instantané trop gros : rien n\'est effacé');
+  // Table que la SOURCE a mise en attente (une colonne lue n'existe plus chez elle) : rien n'est lu ni effacé, la table est dite.
+  const held = { id: 4, fields: { ...full([]).fields, Synchro_Lot: JSON.stringify({ lignes: [], total: 0, absentes: ['Nom'], trop: true }) } };
+  assert.deepEqual(planPull({ records: [held], journalRows, journalTable: 'J' }), { actions: [], tooBig: [], absent: { Contacts: ['Nom'] } }, 'table en attente : rien n\'est effacé');
 });
 
 // Cas limites.

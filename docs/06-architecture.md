@@ -102,9 +102,11 @@ sont plus reconnus : leurs tables techniques s'effacent à la main.
   15 minutes (comportement de Grist). Le bouton **Débloquer la file** la vide, puis renvoie seul.
 - Les colonnes d'un export valent pour tous ses destinataires ; un renvoi part vers chacun d'eux
   (sans effet chez ceux qui avaient déjà les mêmes valeurs).
-- Une table ou une colonne **renommée, supprimée ou changée de type dans la SOURCE** ne part plus
-  correctement : la carte de l'export le signale, et **Modifier** permet de cocher de nouveau les
-  bonnes colonnes.
+- Une table **renommée ou supprimée dans la SOURCE**, une colonne changée de type : la carte de l'export
+  le signale, et **Modifier** remet l'export d'accord. Une colonne envoyée (ou lue par un filtre)
+  **renommée** est suivie, mais seulement quand un propriétaire de la SOURCE ouvre la page du widget ;
+  d'ici là, rien ne part de sa table (la CIBLE le dit). Sans témoin du renommage (table de résumé,
+  export d'avant jamais rouvert), la colonne est tenue pour supprimée et quitte l'export, avec un avis.
 - Une seule ligne plus grosse qu'un envoi de Grist (1 Mo) ne peut pas partir : la CIBLE le signale.
 - Le **contenu des pièces jointes** ne part que lorsqu'un propriétaire de la SOURCE a la page du
   widget ouverte ; 25 Mo par fichier au plus (la CIBLE nomme les fichiers trop gros), au rythme du

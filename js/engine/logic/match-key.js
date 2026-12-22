@@ -28,25 +28,46 @@ export function matchKey(value) {
   return String(value);
 }
 
-// Les lignes d'ici que la recopie peut rattacher (sans clé, valeur remplie dans `col`), rendues une à une : `has(valeur)` dit s'il en
-// reste une pour cette valeur, `take(valeur)` la donne (et ne la rendra plus). La valeur exacte passe d'abord, puis la valeur
-// tolérante ; à égalité, la première ligne de la table.
-export function candidatePool(rows, col) {
-  const exact = groupBy(rows, r => r[col]);
-  const loose = groupBy(rows, r => matchKey(r[col]));
+// Rattachement par plusieurs colonnes (audit externe du 22 décembre : deux personnes de même nom, un code qui ne vaut qu'avec son
+// année) : `entry.match` est le nom d'une colonne d'ici (comme avant) ou une liste de MATCH_MAX noms au plus. Une ligne d'ici se
+// rattache quand **toutes** ces colonnes se lisent comme celles de la ligne reçue ; une ligne dont l'une de ces colonnes est vide
+// ne se rattache à rien (jamais sur une partie de la clé).
+export const MATCH_MAX = 3;
+export const matchColumns = match => [...new Set((Array.isArray(match) ? match : [match]).filter(col => typeof col === 'string' && col))].slice(0, MATCH_MAX);
+// Ce que la note garde : rien, le nom de la colonne (comme avant) ou la liste.
+export const matchNote = cols => (cols.length > 1 ? cols : cols[0] || '');
+// Les colonnes de rattachement telles qu'on les dit à la personne.
+export const matchLabel = match => matchColumns(match).join(' + ');
+// Les valeurs de rattachement d'une ligne, dans l'ordre des colonnes `cols`.
+export const matchValues = (row, cols) => cols.map(col => row[col]);
+// Ces valeurs telles qu'on les compare : '' dès que l'une est vide.
+const JOINT = '\u0001';
+export function jointKey(values) {
+  const keys = values.map(matchKey);
+  return keys.length && keys.every(Boolean) ? keys.join(JOINT) : '';
+}
+
+// Les lignes d'ici que la recopie peut rattacher (sans clé, valeur remplie dans chaque colonne de `match`), rendues une à une :
+// `has(valeurs)` dit s'il en reste une pour ces valeurs (une par colonne, dans l'ordre), `take(valeurs)` la donne (et ne la rendra
+// plus). Les valeurs exactes passent d'abord, puis les valeurs tolérantes ; à égalité, la première ligne de la table.
+export function candidatePool(rows, match) {
+  const cols = matchColumns(match);
+  const exactKey = values => JSON.stringify(values);
+  const exact = groupBy(rows, r => exactKey(matchValues(r, cols)));
+  const loose = groupBy(rows, r => jointKey(matchValues(r, cols)));
   const taken = new Set();
   const first = (list) => {
     while (list && list.length && taken.has(list[0])) list.shift();
     return list && list[0];
   };
-  const find = (value) => {
-    const key = matchKey(value);
-    return key ? first(exact.get(value)) || first(loose.get(key)) : null;
+  const find = (values) => {
+    const key = jointKey(values);
+    return key ? first(exact.get(exactKey(values))) || first(loose.get(key)) : null;
   };
   return {
-    has: value => Boolean(find(value)),
-    take(value) {
-      const row = find(value);
+    has: values => Boolean(find(values)),
+    take(values) {
+      const row = find(values);
       if (row) taken.add(row);
       return row || null;
     },

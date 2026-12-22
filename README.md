@@ -11,7 +11,7 @@ Sans serveur à héberger, sans dépendance, et seules les colonnes que vous cho
 
 <img src="docs/images/14-cible-historique.png" width="820" alt="Le widget dans le document qui reçoit : l'export « Annuaire » est à jour et liste les lignes ajoutées, modifiées et supprimées depuis la dernière visite">
 
-<sub>Version 0.32.0 · Grist 1.7.11 ou plus récent · licence GPL-3.0 · Grist Factory</sub>
+<sub>Version 0.33.0 · Grist 1.7.11 ou plus récent · licence GPL-3.0 · Grist Factory</sub>
 
 </div>
 
@@ -141,13 +141,17 @@ aussi dans le widget (onglet **Tutoriel**), et chaque étape des assistants a so
   est cachée aux lecteurs par une règle d'accès. Un document d'avant est déplacé à la prochaine ouverture
   d'un propriétaire ou d'un éditeur. Voir `SECURITY.md`, « Ce que voit un lecteur ou le lien public ».
 - **Destinations au choix** : table nouvelle ou existante, colonnes mises en correspondance,
-  lignes déjà présentes rattachées. Une table ajoutée plus tard à l'export est proposée dans une
+  lignes déjà présentes rattachées par une colonne commune, ou par deux ou trois quand une seule ne suffit pas. Une table ajoutée plus tard à l'export est proposée dans une
   fenêtre. Une table déjà remplie n'est pas touchée avant un aperçu (lignes ajoutées, rattachées,
   valeurs remplacées) à accepter sur la carte, et un type de colonne qui ne convient pas est signalé.
 - **Colonnes ajoutées à la SOURCE** : une colonne ajoutée après coup à une table de l'export ne part
   pas toute seule ; la carte de l'export le dit, avec « Envoyer ces colonnes » ou « Ne pas les
-  envoyer ». Une colonne renommée ou d'un autre type y est dite par son nom. Une case de l'export
+  envoyer ». Une colonne dont le type a changé y est dite par son nom. Une case de l'export
   (décochée d'emblée) les envoie seules.
+- **Colonne renommée suivie** : une colonne envoyée renommée dans la SOURCE est suivie dès qu'un
+  propriétaire ouvre la page du widget, et arrive toujours dans la même colonne chez les destinataires
+  (qui garde son nom chez eux) ; en attendant, rien ne part de la table plutôt qu'une colonne vide ou un
+  filtre faux, et le destinataire le voit. Une colonne envoyée supprimée quitte l'export, avec un avis.
 - **Retouches respectées** : une valeur corrigée, une ligne ou une colonne supprimée à la main
   dans la CIBLE reste ainsi jusqu'au prochain changement de la ligne dans la SOURCE, et la carte la
   signale une dizaine de secondes après, avec le détail (ligne, valeur d'ici, valeur de la SOURCE)
@@ -174,7 +178,9 @@ aussi dans le widget (onglet **Tutoriel**), et chaque étape des assistants a so
 - **Diagnostic à copier** (Réglages) : version, état des envois et des réceptions, erreurs
   récentes, sans aucune donnée des tables, adresse ni code ; et **historique des envois** sur
   chaque export (renvois, rattrapages, pauses, destinataires). Un bouton **Effacer l'historique**
-  (export côté SOURCE, réception côté CIBLE) le remet à zéro, après confirmation.
+  (export côté SOURCE, réception côté CIBLE) le remet à zéro, après confirmation ; une **durée de
+  conservation** par réception (« Sans limite » d'emblée) le fait seule pour ce qui a dépassé 7, 30, 90
+  ou 365 jours.
 - **Partages plus anciens** (0.21) : un partage branché avant les clés de signature (l'Alpha) continue
   de fonctionner, rien n'est obligatoire ; « Renforcer la sécurité » le protège comme les nouveaux,
   personne par personne, et une fenêtre « Nouveautés » le propose une fois par version.
@@ -279,8 +285,9 @@ L'analyse complète est dans [`SECURITY.md`](SECURITY.md).
   page du widget.
 - Un envoi en échec bloque la file de tous les webhooks du document SOURCE pendant environ
   15 minutes (comportement de Grist) ; **Débloquer la file** la vide puis renvoie.
-- Une table ou une colonne renommée dans la SOURCE ne part plus correctement : la carte de
-  l'export le signale, et **Modifier** permet de cocher de nouveau les colonnes.
+- Une table renommée dans la SOURCE ne part plus : la carte de l'export le signale, et **Modifier**
+  permet de la choisir de nouveau. Une colonne renommée est suivie, mais seulement quand un propriétaire
+  de la SOURCE ouvre la page du widget : d'ici là, rien ne part de sa table.
 - Un export en Échange n'a que des participants à l'Échange. Une ligne de plus de 1 Mo ne peut pas
   partir.
 - Une colonne **Binaire (Blob)** ne part pas : Grist n'écrit pas d'octets dans une colonne par ses API,

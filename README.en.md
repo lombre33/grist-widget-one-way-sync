@@ -11,7 +11,7 @@ No server to host, no dependencies, and only the columns you pick leave the docu
 
 <img src="docs/images/14-cible-historique.png" width="820" alt="The widget in the receiving document: the “Annuaire” export is up to date and lists the rows added, changed and deleted since the last visit">
 
-<sub>Version 0.32.0 · Grist 1.7.11 or later · GPL-3.0 license · Grist Factory</sub>
+<sub>Version 0.33.0 · Grist 1.7.11 or later · GPL-3.0 license · Grist Factory</sub>
 
 </div>
 
@@ -134,11 +134,15 @@ own picture help. The same walkthrough in French: [`docs/04-tutoriel.md`](docs/0
   cannot read them, no longer in their description; the `id_sync` column of received tables is hidden from readers
   by an access rule. An older document is moved the next time an owner or an editor opens it. See `SECURITY.md`,
   “What a reader or the public link sees”.
-- **Destinations of your choice**: new or existing table, matched columns, existing rows linked. A table that already has rows is not touched before a preview (rows added, attached, values replaced) that you accept on the card, and a column type that does not suit is flagged.
+- **Destinations of your choice**: new or existing table, matched columns, existing rows linked by a shared column, or by two or three when one is not enough. A table that already has rows is not touched before a preview (rows added, attached, values replaced) that you accept on the card, and a column type that does not suit is flagged.
   A table added to the export later is offered in a dialog.
 - **Columns added in the SOURCE**: a column added later to a table of the export is not sent by itself;
-  the export's card says so, with “Send these columns” or “Do not send them”. A column that was renamed or
-  changed type is named there. A box on the export (unticked by default) sends them by itself.
+  the export's card says so, with “Send these columns” or “Do not send them”. A column whose type
+  changed is named there. A box on the export (unticked by default) sends them by itself.
+- **Renamed column followed**: a sent column renamed in the SOURCE is followed as soon as an owner opens
+  the widget's page, and still arrives in the same column at the recipients (which keeps its name there);
+  meanwhile nothing is sent from the table rather than an empty column or a wrong filter, and the recipient
+  sees it. A sent column that is deleted leaves the export, with a notice.
 - **Manual edits respected**: a value fixed, a row or a column deleted by hand in the TARGET
   stays that way until the row changes again in the SOURCE, and the card flags it about ten
   seconds later, with the detail (row, value here, SOURCE value) and a “Fix” button that puts the
@@ -164,7 +168,8 @@ own picture help. The same walkthrough in French: [`docs/04-tutoriel.md`](docs/0
 - **Copyable diagnostic** (Settings): version, state of sends and receptions, recent errors,
   with no table data, address or code; and a **send history** on each export (resends, catch-ups,
   pauses, recipients). A **Clear the history** button (export on the SOURCE side, reception on the
-  TARGET side) resets it, after confirmation.
+  TARGET side) resets it, after confirmation; a **retention period** per reception (“No limit” by default)
+  does it by itself for what is older than 7, 30, 90 or 365 days.
 - **Older shares** (0.21): a share connected before the signing keys (the Alpha) keeps working, nothing
   is compulsory; “Strengthen security” protects it like the new ones, person by person, and a
   “What's new” window offers it once per version.
@@ -262,8 +267,9 @@ Full analysis (in French): [`SECURITY.md`](SECURITY.md).
   (25 MB per file at most) are only sent when an owner of the SOURCE opens the widget's page.
 - A failed delivery blocks the queue of every webhook of the SOURCE document for about
   15 minutes (Grist behaviour); **Unblock the queue** clears it, then resends.
-- A table or column renamed in the SOURCE is no longer sent correctly: the export card says so,
-  and **Edit** lets you tick the columns again.
+- A table renamed in the SOURCE is no longer sent: the export card says so, and **Edit** lets you pick
+  it again. A renamed column is followed, but only when an owner of the SOURCE opens the widget's page:
+  until then, nothing is sent from its table.
 - An export in Exchange only has Exchange participants. A row larger than 1 MB cannot be sent.
 - A **Binary (Blob)** column is not sent: Grist does not write bytes into a column through its APIs, so another
   document could not receive them faithfully. The wizard says so at the Content step.

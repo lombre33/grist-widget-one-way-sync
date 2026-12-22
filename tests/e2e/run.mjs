@@ -1019,6 +1019,57 @@ try {
     await widget().locator('details.history').waitFor();
     assert.equal(await widget().locator('details.history .chg-item').count(), 1, 'seul le changement d\'après l\'effacement figure dans l\'historique');
 
+    // Durée de conservation (« Options », propriétaires) : « Sans limite » d'emblée ; avec une durée, un passage de recopie vide seul,
+    // sans bouton, ce qui est arrivé depuis plus longtemps, et l'historique de la carte ne remonte pas plus loin.
+    const journalOf = async () => (await records(dst.doc, '_grist_Tables')).find(tb => tb.tableId.startsWith('Journal_'));
+    const noteOfJournal = async () => {
+      const journal = await journalOf();
+      return syncNoteOf((await records(dst.doc, '_grist_Tables_column')).find(c => c.colId === 'Synchro_Ids' && c.parentId === journal.id));
+    };
+    assert.equal((await noteOfJournal()).oubli, undefined, 'aucune durée tant que personne n\'en choisit');
+    await button('Options').click();
+    const retain = () => dialog().getByRole('button', { name: /^Historique et lignes supprimées\s:\sdurée de conservation dans le journal\s:/ });
+    assert.match(await retain().innerText(), /^Sans limite$/, '« Sans limite » d\'emblée');
+    await dialog().getByRole('button', { name: /^Aide\s:\sHistorique et lignes supprimées/ }).click();
+    await dialog().getByText(/le widget les efface du journal une fois ce délai passé/).waitFor();
+    await dialog().getByText(/L’historique propre à Grist/).waitFor();
+    if (process.env.SHOTS) await dialog().screenshot({ path: join(process.env.SHOTS, 'options-duree-de-conservation.png') });
+    await retain().click();
+    assert.deepEqual(await dialog().getByRole('option').allInnerTexts(), ['Sans limite', '7 jours', '30 jours', '90 jours', '365 jours']);
+    await dialog().getByRole('option', { name: '7 jours', exact: true }).click();
+    await dialogButton('Enregistrer').click();
+    await dialog().waitFor({ state: 'detached' });
+    await waitFor(async () => (await noteOfJournal()).oubli === 7, 'durée notée dans la note du journal', 30000);
+    // Une modification et une suppression de plus : dans le délai, le journal les garde.
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 1, { Ville: 'Nice' }], ['RemoveRecord', 'Fiches', 2]]);
+    await waitFor(async () => (await fiches()).Anna?.Ville === 'Nice' && !(await fiches()).Basile, 'modification et suppression reçues avec une durée', 90000);
+    await waitFor(async () => (await journalRows()).some(r => /Marseille/.test(r.Sync_Avant || '')) && (await journalRows()).some(r => r.Sync_Etat === 'suppression' && /Basile/.test(r.Synchro_Donnees || '')), 'dans le délai : avant et valeurs gardés', 60000);
+    await openWidgetTab(dst.url, 'Recevoir');
+    await widget().locator('details.history').waitFor();
+    await page.waitForTimeout(12000);   // un passage au moins : rien n'a dépassé l'âge
+    assert.ok((await journalRows()).some(r => r.Sync_Avant), 'rien n\'est vidé dans le délai');
+    // Huit jours plus tard (l'heure d'arrivée des versions est reculée par l'API) : page rouverte, le passage vide l'avant et les
+    // valeurs de la ligne supprimée, et seulement cela.
+    const aged = (await journalRows()).map(r => r.id);
+    const eightDaysAgo = Date.now() / 1000 - 8 * 86400;
+    await applyActions(dst.doc, [['BulkUpdateRecord', (await journalOf()).tableId, aged, { Sync_Recu: aged.map(() => eightDaysAgo) }]]);
+    await openWidgetTab(dst.url, 'Recevoir');
+    await waitFor(async () => (await journalRows()).every(r => !r.Sync_Avant) && (await journalRows()).filter(r => r.Sync_Etat === 'suppression').every(r => !r.Synchro_Donnees), 'passé le délai : avant et valeurs supprimées vidés sans clic', 60000);
+    const still = await fiches();
+    assert.deepEqual([still.Anna.Ville, Boolean(still.Basile), Boolean(still.Céline)], ['Nice', false, false], 'les lignes d\'ici ne changent pas');
+    assert.ok((await journalRows()).find(r => r.Sync_Etat !== 'suppression' && r.Synchro_Donnees), 'les valeurs des lignes qui existent restent dans le journal');
+    await openWidgetTab(dst.url, 'Recevoir');
+    await widget().locator('.card').first().waitFor();
+    assert.equal(await widget().locator('details.history .chg-item').count(), 0, 'l\'historique de la carte ne remonte pas au-delà de la durée');
+    assert.equal(await widget().getByText('Arrivées suspectes').count(), 0, 'aucune arrivée suspecte : les versions vidées gardent un sceau juste');
+    // La recopie continue, et ce qui vient d'arriver est gardé le temps de la durée.
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 1, { Ville: 'Lille' }]]);
+    await waitFor(async () => (await fiches()).Anna?.Ville === 'Lille', 'modification reçue après le vidage', 90000);
+    await waitFor(async () => (await journalRows()).some(r => /Nice/.test(r.Sync_Avant || '')), 'la nouvelle modification garde son avant', 30000);
+    await openWidgetTab(dst.url, 'Recevoir');
+    assert.equal(await widget().getByText('Arrivées suspectes').count(), 0, 'toujours aucune arrivée suspecte');
+    step('Durée de conservation : « Sans limite » d\'emblée, 7 jours choisis dans « Options », rien de vidé dans le délai, puis avant et valeurs supprimées vidés sans clic, tables et recopie intactes');
+
     // SOURCE : l'historique des envois est effacé de la note, le destinataire reste branché.
     await openWidgetTab(src.url, 'Envoyer');
     const sent = widget().locator('details.history', { hasText: 'Historique des envois' });
@@ -1963,6 +2014,57 @@ try {
     await waitFor(async () => (await records(dst.doc, 'Annuaire')).find(r => r.Nom === 'Dora').Ville === 'Brest', 'modification suivante reçue sur la ligne fusionnée', 90000);
     assert.equal((await records(dst.doc, 'Annuaire')).length, 4);
     step('Rattachement : « Fusionner les doublons » garde la ligne d\'ici avec la clé reçue, l\'avis part, la modification suivante arrive sur elle');
+    await matchManySteps();
+  }
+  // Rattachement par deux colonnes : deux lignes d'ici de même nom ne se prennent pas l'une pour l'autre, une ligne d'ici dont l'une des
+  // deux colonnes est vide ne se rattache à rien. Le deuxième champ ne se montre qu'après le premier choix.
+  async function matchManySteps() {
+    const src = await fichesDoc('Rattachement à deux SOURCE');
+    const dst = await newDocWithWidget('Rattachement à deux CIBLE', [
+      ['AddTable', 'Annuaire', [{ id: 'Nom', type: 'Text' }, { id: 'Ville', type: 'Text' }, { id: 'Note', type: 'Text' }]],
+      ['BulkAddRecord', 'Annuaire', [null, null, null], { Nom: ['Anna', 'anna', 'Basile'], Ville: ['Paris', 'LYON\u00a0', ''], Note: ['autre Anna', 'la bonne', 'sans ville'] }],
+    ]);
+    await startExport(src, 'Fiches', 'Annuaire');
+    const code = await plainInvitation();
+    await pasteInvitation(dst.url, code);
+    await dialog().getByText('« Annuaire » : table Fiches.').waitFor();
+    await dialog().getByText('Options avancées').click();
+    await dialog().getByRole('checkbox', { name: AUTO_BOX }).check();
+    await pick('Fiches', 'Annuaire');
+    await dialogButton('Continuer').click();
+    await dialog().getByText(/choisissez la colonne de votre table qui la reçoit/).waitFor();
+    const more = n => dialog().locator(`[data-match-more="${n}"]`);
+    assert.equal(await more(1).isVisible(), false, 'le deuxième champ attend le premier choix');
+    await pick('Rattacher les lignes déjà là par la colonne', 'Nom');
+    await more(1).waitFor();
+    assert.equal(await more(2).isVisible(), false, 'le troisième attend le deuxième');
+    await more(1).getByRole('button').click();
+    assert.deepEqual(await more(1).getByRole('option').allInnerTexts(), ['Aucune autre colonne', 'Ville'], 'la colonne déjà prise n\'est pas proposée deux fois');
+    await more(1).getByRole('option', { name: 'Ville', exact: true }).click();
+    await dialog().getByText(/n’est rattachée que si elle a la même valeur dans chacune de ces colonnes\s:\sNom \+ Ville/).waitFor();
+    await more(2).waitFor();
+    if (process.env.SHOTS) await dialog().screenshot({ path: join(process.env.SHOTS, 'rattachement-deux-colonnes.png') });
+    await dialogButton('Créer les tables').click();
+    const forms = await waitFor(async () => { const f = await publishedForms(dst.doc); return f.length === 1 && f; }, 'formulaire publié');
+    await openWidget(dst.url);
+    const reply = await testLink('Lien du formulaire', await formLink(dst.doc, forms[0]), 'Le lien fonctionne');
+    shownControl = await dialog().locator('.control-code strong').first().textContent();
+    await dialogButton('Fermer').click();
+    await approve(reply, { url: src.url });
+    await openWidgetTab(dst.url, 'Recevoir');
+    await waitFor(async () => (await records(dst.doc, 'Annuaire')).filter(r => r.id_sync).length === 3, 'lignes reçues', 90000);
+    const rows = await records(dst.doc, 'Annuaire');
+    assert.deepEqual(rows.map(r => `${r.Nom}:${r.Ville}:${r.Note || ''}:${r.id_sync ? 'clé' : ''}`).sort(),
+      ['Anna:Lyon:la bonne:clé', 'Anna:Paris:autre Anna:', 'Basile::sans ville:', 'Basile:Paris::clé', 'Céline:Nantes::clé'].sort(),
+      'seule la ligne qui a le même nom ET la même ville est reprise ; l\'autre Anna et la ligne sans ville restent, sans clé');
+    const journal = (await records(dst.doc, '_grist_Tables')).find(tb => tb.tableId.startsWith('Journal_'));
+    const column = (await records(dst.doc, '_grist_Tables_column')).find(c => c.colId === 'Synchro_Ids' && c.parentId === journal.id);
+    assert.deepEqual(syncNoteOf(column).tables[0].match, ['Nom', 'Ville'], 'la note garde les deux colonnes');
+    // La modification suivante arrive sur la ligne rattachée, par sa clé (la ville peut changer sans la détacher).
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 1, { Ville: 'Villeurbanne' }]]);
+    await waitFor(async () => (await records(dst.doc, 'Annuaire')).some(r => r.Note === 'la bonne' && r.Ville === 'Villeurbanne'), 'modification reçue sur la ligne rattachée', 90000);
+    assert.equal((await records(dst.doc, 'Annuaire')).length, 5);
+    step('Rattachement par deux colonnes : le deuxième champ vient après le premier choix, seule la ligne qui a les deux valeurs est reprise, la note garde les deux');
   }
   // --- SOURCE : une colonne ajoutée à une table de l'export ne part pas toute seule ; la carte le dit, avec « Envoyer ces colonnes » (l'export
   // est enregistré avec elles, la table renvoyée) ou « Ne pas les envoyer » (elles sont connues, plus rien n'est dit). Une colonne
@@ -2010,18 +2112,23 @@ try {
     await waitFor(async () => { const rows = await records(dst.doc, 'Fiches'); return rows.length === 3 && rows.every(r => r.Region); }, 'colonne envoyée reçue et remplie', 90000);
     assert.deepEqual((await records(dst.doc, 'Fiches')).map(r => `${r.Nom}:${r.Region}`).sort(), ['Anna:Rhône', 'Basile:Île-de-France', 'Céline:Loire']);
     step('SOURCE : une colonne ajoutée est dite et ne part pas ; « Ne pas les envoyer » la range (rien de plus dit) ; « Envoyer ces colonnes » l\'envoie et la CIBLE la reçoit');
-    // Colonne renommée (son seul pendant du même type est cité), autre type : dits par leur nom.
-    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Ville', 'Commune'], ['ModifyColumn', 'Fiches', 'Region', { type: 'Int' }]]);
+    // Colonne renommée : suivie sans geste (voir renameSteps), plus rien à en dire ; colonne d'un autre type : dite par son nom.
+    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Ville', 'Commune']]);
     await openWidgetTab(src.url, 'Envoyer');
-    await drift().getByText(/2 colonnes ont changé depuis l’export/).waitFor({ timeout: 30000 });
+    await waitFor(async () => /"id":"Commune"[^}]*"was":\["Ville"\]/.test((await records(src.doc, 'Synchro')).find(r => r.Synchro_Type === 'lot').Synchro_Colonnes), 'export remis d\'accord', 60000);
+    await widget().locator('[data-export]').first().waitFor();
+    assert.equal(await drift().count(), 0, 'la colonne renommée est suivie, elle n\'est pas dite « changée »');
+    await applyActions(src.doc, [['ModifyColumn', 'Fiches', 'Region', { type: 'Int' }]]);
+    await openWidgetTab(src.url, 'Envoyer');
+    await drift().getByText(/1 colonne a changé depuis l’export/).waitFor({ timeout: 30000 });
     const said = await drift().innerText();
-    assert.match(said, /Fiches\s:\sla colonne\s«\sVille\s»\sn’existe plus\s;\s«\sCommune\s»\sest du même type, elle a sans doute été renommée/);
+    assert.ok(!/Ville|Commune/.test(said));
     assert.match(said, /Fiches\s:\sla colonne\s«\sRegion\s»\sest passée du type Texte au type Entier/);
     if (process.env.SHOTS) await widget().locator('article.card').first().screenshot({ path: join(process.env.SHOTS, 'colonnes-2-changees.png') });
-    // « Modifier » remet l'export d'accord (Commune au lieu de Ville) et pose la case : les colonnes ajoutées partent ensuite seules.
+    // « Modifier » remet l'export d'accord (le type de Region) et pose la case : les colonnes ajoutées partent ensuite seules.
     await button('Modifier').click();
     await dialogButton('Continuer').click();
-    await dialog().getByRole('checkbox', { name: 'Commune' }).first().check();
+    assert.ok(await dialog().getByRole('checkbox', { name: 'Commune' }).first().isChecked(), 'la colonne renommée est déjà celle de l\'export');
     const auto = dialog().getByRole('checkbox', { name: 'Envoyer aussi les futures colonnes que j’ajouterai à ces tables' });
     assert.ok(!(await auto.isChecked()), 'décochée d\'emblée : une colonne ajoutée ne part pas sans accord');
     await auto.check();
@@ -2038,7 +2145,193 @@ try {
     await waitFor(async () => (await columnsHere()).includes('Note'), 'colonne ajoutée créée chez la CIBLE', 90000);
     await waitFor(async () => (await records(dst.doc, 'Fiches')).every(r => r.Note), 'colonne envoyée seule remplie', 90000);
     assert.equal(await fresh().count(), 0, 'rien n\'est dit : elle est partie');
-    step('SOURCE : colonne renommée et colonne d\'un autre type dites par leur nom ; la case « Envoyer aussi les futures colonnes que j\'ajouterai » envoie la suivante seule');
+    step('SOURCE : colonne renommée suivie sans geste, colonne d\'un autre type dite par son nom ; la case « Envoyer aussi les futures colonnes que j\'ajouterai » envoie la suivante seule');
+  }
+  // --- Colonne renommée ou supprimée dans la SOURCE (audit externe, lot 6). Les formules de Synchro lisent les colonnes par leur nom :
+  // avant, une colonne envoyée renommée partait vide, une colonne de filtre renommée faussait le filtre (« est l'une de » ne gardait
+  // plus rien, la CIBLE effaçait tout ; « n'est pas l'une de » laissait tout passer). Maintenant rien ne part de la table tant qu'une
+  // colonne lue manque, la CIBLE le dit, et la page d'un propriétaire de la SOURCE remet l'export d'accord sans geste : la colonne
+  // renommée arrive dans la même colonne de la CIBLE (qui garde son nom), ce qui a changé pendant l'attente repart, le filtre suit.
+  async function renameSteps() {
+    const src = await newDocWithWidget('Renommage SOURCE', [
+      ['AddTable', 'Fiches', [{ id: 'Zone', type: 'Text' }, { id: 'Nom', type: 'Text' }, { id: 'Ville', type: 'Text' }, { id: 'Tel', type: 'Text' }]],
+      ['BulkAddRecord', 'Fiches', [null, null, null, null], { Zone: ['A', 'A', 'B', 'B'], Nom: ['Anna', 'Basile', 'Céline', 'David'], Ville: ['Lyon', 'Paris', 'Nantes', 'Lille'], Tel: ['01', '02', '03', '04'] }],
+    ]);
+    const dst = await newDocWithWidget('Renommage CIBLE');
+    await startExport(src, 'Fiches', 'Annuaire', async () => {
+      const block = dialog().locator('.table-block').filter({ has: widget().locator('h3', { hasText: /^Fiches$/ }) });
+      await block.getByRole('button', { name: 'Filtrer les lignes', exact: true }).click();
+      await block.getByRole('button', { name: 'Ajouter une condition', exact: true }).click();
+      await block.getByRole('group', { name: 'Valeur de la condition 1' }).getByRole('checkbox', { name: /^A/ }).check();
+    });
+    await approve(await accept(dst.doc, dst.url, await plainInvitation(), '« Annuaire » : table Fiches.'), { url: src.url });
+    const toCible = () => openWidgetTab(dst.url, 'Recevoir');
+    const here = async () => (await records(dst.doc, 'Fiches')).map(r => `${r.Nom}:${r.Ville}:${r.Zone}`).sort();
+    const columnsHere = async () => (await api('GET', `/docs/${dst.doc}/tables/Fiches/columns`)).columns.map(c => c.id).sort();
+    const synchro = async type => (await records(src.doc, 'Synchro')).find(r => r.Synchro_Type === type && r.Synchro_Table === 'Fiches');
+    const journal = async () => JSON.stringify(await records(dst.doc, 'Journal_Annuaire'));
+    const sourceEvents = async () => Object.values(syncNoteOf((await records(src.doc, '_grist_Tables_column')).find(c => c.colId === 'Synchro_Export' && syncNoteOf(c).exports)).historique || {}).flat().map(e => `${e.kind} ${e.who || ''}`);
+    const absent = () => widget().locator('[data-absent]');
+    // Colonnes que suit MajLe : le témoin d'un renommage. Un passage de la page parti d'un état lu avant la remise d'accord en retirait
+    // la colonne renommée (vu au parcours complet : au renommage suivant, la colonne quittait l'export).
+    const watched = async () => {
+      const table = (await records(src.doc, '_grist_Tables')).find(tb => tb.tableId === 'Fiches');
+      const columns = (await records(src.doc, '_grist_Tables_column')).filter(c => c.parentId === table.id);
+      const deps = (columns.find(c => c.colId === 'MajLe').recalcDeps || []).slice(1);
+      return columns.filter(c => deps.includes(c.id)).map(c => c.colId);
+    };
+    await toCible();
+    await waitFor(async () => (await here()).join() === 'Anna:Lyon:A,Basile:Paris:A', 'lignes du filtre reçues', 90000);
+
+    // 1. Colonne envoyée renommée, page de la SOURCE fermée : rien ne part de la table (ni cellule vide, ni ligne), la CIBLE le dit.
+    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Ville', 'Commune']]);
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 1, { Commune: 'Lyon 3' }], ['AddRecord', 'Fiches', null, { Zone: 'A', Nom: 'Émile', Commune: 'Brest', Tel: '05' }]]);
+    await waitFor(async () => /"absentes": \["Ville"\]/.test((await synchro('lot')).Synchro_Lot), 'la table attend à la SOURCE', 30000);
+    assert.ok((await synchro('lot')).Sync_Etat < 0, 'la marque du lot garde l\'heure de l\'attente, en négatif');
+    await absent().getByText(/la SOURCE n’envoie plus rien de cette table pour l’instant/).waitFor({ timeout: 90000 });
+    assert.match(await absent().innerText(), /La colonne Ville/);
+    await widget().locator('.pill', { hasText: /incomplet/i }).first().waitFor({ timeout: 30000 });
+    if (process.env.SHOTS) await widget().locator('article.card').first().screenshot({ path: join(process.env.SHOTS, 'renommage-1-cible-attend.png') });
+    assert.deepEqual(await here(), ['Anna:Lyon:A', 'Basile:Paris:A'], 'rien ne bouge chez la CIBLE pendant l\'attente');
+    assert.ok(!(await journal()).includes('Brest'), 'aucune ligne ne part pendant l\'attente');
+    // La page d'un propriétaire de la SOURCE, sur un autre onglet que « Envoyer » : l'export est remis d'accord, ce qui a changé repart.
+    await openWidgetTab(src.url, 'Tutoriel');
+    await waitFor(async () => /"id":"Commune"[^}]*"was":\["Ville"\]/.test((await synchro('lot')).Synchro_Colonnes), 'export remis d\'accord depuis un autre onglet que « Envoyer »', 150000);
+    await waitFor(async () => { const all = await journal(); return all.includes('Brest') && all.includes('Lyon 3'); }, 'ce qui a changé pendant l\'attente est parti', 150000);
+    assert.ok((await synchro('lot')).Sync_Etat >= 0, 'la table n\'attend plus');
+    assert.ok((await watched()).includes('Commune'), 'MajLe suit toujours la colonne renommée');
+    await toCible();
+    await waitFor(async () => (await here()).join() === 'Anna:Lyon 3:A,Basile:Paris:A,Émile:Brest:A', 'valeurs arrivées dans la colonne « Ville » d\'ici', 90000);
+    assert.deepEqual(await columnsHere(), ['Nom', 'Tel', 'Ville', 'Zone', 'id_sync'], 'aucune colonne de plus chez la CIBLE, « Ville » garde son nom');
+    await waitFor(async () => (await absent().count()) === 0, 'avis retiré chez la CIBLE', 90000);
+    await openWidgetTab(src.url, 'Envoyer');
+    await widget().locator('[data-export]').first().waitFor();
+    assert.equal(await widget().locator('[data-drift]').count(), 0, 'rien à dire : la colonne est suivie');
+    assert.equal(await widget().locator('[data-new-columns]').count(), 0, '« Commune » n\'est pas une colonne nouvelle');
+    assert.ok((await sourceEvents()).includes('colRename Fiches.Ville.Commune'), 'le renommage est dans l\'historique des envois');
+    step('Colonne envoyée renommée dans la SOURCE : rien ne part vide (la table attend, la CIBLE le dit), un autre onglet que « Envoyer » remet l\'export d\'accord, les valeurs arrivent dans la même colonne de la CIBLE, sans colonne de plus');
+
+    // 2. Colonne du filtre renommée (« Zone est l'une de A »), page de la SOURCE fermée : ni tout effacé, ni ligne retenue qui passe.
+    await toCible();
+    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Zone', 'Secteur']]);
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 3, { Commune: 'Nantes 2' }], ['UpdateRecord', 'Fiches', 2, { Commune: 'Paris 2' }]]);
+    await waitFor(async () => /^gel:/.test(String((await synchro('suivi')).Synchro_Ids)), 'la table attend (filtre)', 30000);
+    await page.waitForTimeout(20000);
+    assert.deepEqual(await here(), ['Anna:Lyon 3:A', 'Basile:Paris:A', 'Émile:Brest:A'], 'aucune ligne effacée chez la CIBLE (avant : le filtre ne gardait plus rien)');
+    assert.ok(!(await journal()).includes('Nantes'), 'aucune ligne retenue par le filtre n\'est partie');
+    await openWidgetTab(src.url, 'Envoyer');
+    await waitFor(async () => JSON.parse((await synchro('filtre')).Synchro_Colonnes).conds[0].id === 'Secteur', 'le filtre suit sa colonne', 60000);
+    await applyActions(src.doc, [['AddRecord', 'Fiches', null, { Secteur: 'A', Nom: 'Fanny', Commune: 'Pau', Tel: '06' }]]);
+    await waitFor(async () => { const all = await journal(); return all.includes('Fanny') && all.includes('Paris 2'); }, 'les envois reprennent', 150000);
+    assert.ok(!(await journal()).includes('Nantes'), 'toujours aucune ligne retenue par le filtre');
+    assert.ok((await watched()).includes('Secteur'), 'MajLe suit toujours la colonne du filtre renommée');
+    await toCible();
+    await waitFor(async () => (await here()).join() === 'Anna:Lyon 3:A,Basile:Paris 2:A,Fanny:Pau:A,Émile:Brest:A', 'le filtre suivi laisse passer les mêmes lignes', 90000);
+    assert.deepEqual(await columnsHere(), ['Nom', 'Tel', 'Ville', 'Zone', 'id_sync']);
+
+    // 3. Le même filtre retourné (« Secteur n'est pas l'une de B »), colonne renommée, page fermée : aucune ligne de B ne fuit.
+    const filtre = await synchro('filtre');
+    const spec = JSON.parse(filtre.Synchro_Colonnes);
+    await applyActions(src.doc, [['UpdateRecord', 'Synchro', filtre.id, { Synchro_Colonnes: JSON.stringify({ ...spec, conds: [{ ...spec.conds[0], op: 'notin', values: ['b'], labels: ['B'] }] }) }]]);
+    await page.waitForTimeout(5000);
+    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Secteur', 'Quartier']]);
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 4, { Commune: 'Lille 2' }], ['UpdateRecord', 'Fiches', 1, { Commune: 'Lyon 4' }]]);
+    await waitFor(async () => /^gel:/.test(String((await synchro('suivi')).Synchro_Ids)), 'la table attend (filtre retourné)', 30000);
+    await page.waitForTimeout(20000);
+    assert.ok(!/Lille|Nantes/.test(await journal()), 'aucune ligne retenue par le filtre ne fuit (avant : toutes passaient)');
+    await openWidgetTab(src.url, 'Envoyer');
+    await waitFor(async () => JSON.parse((await synchro('filtre')).Synchro_Colonnes).conds[0].id === 'Quartier', 'le filtre retourné suit sa colonne', 60000);
+    await waitFor(async () => (await journal()).includes('Lyon 4'), 'les envois reprennent', 150000);
+    assert.ok(!/Lille|Nantes/.test(await journal()), 'aucune ligne de B dans le journal de la CIBLE');
+    assert.ok((await watched()).includes('Quartier'), 'MajLe suit toujours la colonne renommée une seconde fois');
+    await toCible();
+    await waitFor(async () => (await here()).join() === 'Anna:Lyon 4:A,Basile:Paris 2:A,Fanny:Pau:A,Émile:Brest:A', 'mêmes lignes qu\'avant', 90000);
+    step('Colonne du filtre renommée : la table attend (ni tout effacé chez la CIBLE, ni ligne retenue qui fuit, filtre « est l\'une de » comme « n\'est pas l\'une de »), puis le filtre suit sa colonne et les envois reprennent');
+
+    // 4. Colonne envoyée supprimée : elle quitte l'export (avis d'un jour), les autres colonnes continuent ; la CIBLE garde la sienne.
+    await applyActions(src.doc, [['RemoveColumn', 'Fiches', 'Tel']]);
+    await openWidgetTab(src.url, 'Envoyer');
+    await widget().locator('[data-gone="Fiches.Tel"]').getByText(/a quitté l’export/).waitFor({ timeout: 90000 });
+    if (process.env.SHOTS) await widget().locator('article.card').first().screenshot({ path: join(process.env.SHOTS, 'renommage-2-source-colonne-partie.png') });
+    assert.ok(!(await synchro('lot')).Synchro_Colonnes.includes('"Tel"'), 'la colonne n\'est plus envoyée');
+    assert.ok((await sourceEvents()).includes('colGone Fiches.Tel'));
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 2, { Commune: 'Paris 3' }]]);
+    await toCible();
+    await waitFor(async () => (await here()).includes('Basile:Paris 3:A'), 'les envois continuent sans la colonne', 90000);
+    assert.ok((await columnsHere()).includes('Tel'), 'la CIBLE garde sa colonne');
+    assert.deepEqual((await records(dst.doc, 'Fiches')).map(r => r.Tel).sort(), ['01', '02', '05', '06'], 'et ce qu\'elle en avait reçu');
+    // Renommée puis remise à son nom à la main, page fermée : la table repart d'elle-même, sans le widget. Une ligne (pas la
+    // première) modifiée pendant l'attente garde sa marque, que Grist ne recalcule pas pour un renommage : elle repart quand un
+    // propriétaire ouvre la page de la SOURCE, plus de cinq secondes après (la fenêtre du lot est passée).
+    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Commune', 'Bourg']]);
+    await waitFor(async () => /"absentes": \["Commune"\]/.test((await synchro('lot')).Synchro_Lot), 'la table attend', 30000);
+    await applyActions(src.doc, [['UpdateRecord', 'Fiches', 2, { Bourg: 'Paris 4' }]]);
+    await waitFor(async () => (await synchro('lot')).Sync_Etat < 0, 'la marque du lot garde l\'heure de la saisie faite pendant l\'attente', 15000);
+    await page.waitForTimeout(8000);
+    await applyActions(src.doc, [['RenameColumn', 'Fiches', 'Bourg', 'Commune']]);
+    await waitFor(async () => !/"absentes"/.test((await synchro('lot')).Synchro_Lot), 'la table repart seule quand le nom revient', 30000);
+    assert.ok((await synchro('lot')).Sync_Etat < 0, 'Grist ne recalcule pas la marque pour un renommage : elle attend la page');
+    await openWidgetTab(src.url, 'Tutoriel');
+    await waitFor(async () => (await journal()).includes('Paris 4'), 'la saisie faite pendant l\'attente repart à l\'ouverture de la page', 150000);
+    await waitFor(async () => !(await synchro('lot')).Sync_Etat, 'la marque est levée', 60000);
+    await toCible();
+    await waitFor(async () => (await here()).includes('Basile:Paris 4:A'), 'elle arrive chez la CIBLE', 90000);
+    step('Colonne envoyée supprimée : elle quitte l\'export avec un avis, les envois continuent, la CIBLE garde sa colonne ; un nom remis à la main fait repartir la table sans le widget, et ce qui a été saisi pendant l\'attente repart à l\'ouverture de la page');
+    await renameExchangeSteps();
+  }
+  // --- Échange et colonne renommée, chez A puis chez le participant B. Chaque fois la page est fermée, une ligne qui n'est pas
+  // la première est modifiée pendant l'attente, et la page n'est rouverte que plus de cinq secondes après (la fenêtre du lot
+  // est passée : seule la marque du lot peut faire repartir la saisie).
+  async function renameExchangeSteps() {
+    const a = await fichesDoc('Renommage Échange A');
+    const b = await newDocWithWidget('Renommage Échange B');
+    const fiches = async (doc, col) => Object.fromEntries((await records(doc, 'Fiches')).map(r => [r.Nom, r[col]]));
+    const columns = async doc => (await api('GET', `/docs/${doc}/tables/Fiches/columns`)).columns.map(c => c.id);
+    const idOf = async (doc, nom) => (await records(doc, 'Fiches')).find(r => r.Nom === nom).id;
+    const lot = async doc => (await records(doc, 'Synchro')).find(r => r.Synchro_Type === 'lot');
+    const seen = async (w, col, ok, what) => { await openWidget(w.url); return waitFor(async () => ok(await fiches(w.doc, col)), what, 90000); };
+    const waits = (doc, col, what) => waitFor(async () => new RegExp(`"absentes": \\["${col}"\\]`).test((await lot(doc)).Synchro_Lot), what, 30000);
+    await startExport(a, 'Fiches', 'Annuaire');
+    await dialogButton('Ajouter un destinataire').click();
+    await dialog().getByRole('radio', { name: /Échange/ }).check();
+    await dialogButton('Créer l’invitation').click();
+    const { code } = await returnInvitation(a, []);
+    await approve(await accept(b.doc, b.url, code, '« Annuaire » : table Fiches.'), { url: a.url });
+    await seen(b, 'Ville', r => r.Anna === 'Lyon' && r.Céline === 'Nantes', 'B reçoit les fiches de A');
+
+    // 1. A renomme sa colonne. Pendant l'attente, A modifie une ligne et B une autre.
+    await page.goto('about:blank');
+    await applyActions(a.doc, [['RenameColumn', 'Fiches', 'Ville', 'Commune']]);
+    await waits(a.doc, 'Ville', 'la table attend chez A');
+    await applyActions(a.doc, [['UpdateRecord', 'Fiches', await idOf(a.doc, 'Céline'), { Commune: 'Agde' }]]);
+    await waitFor(async () => (await lot(a.doc)).Sync_Etat < 0, 'la marque du lot de A garde l\'heure de la saisie faite pendant l\'attente', 15000);
+    await applyActions(b.doc, [['UpdateRecord', 'Fiches', await idOf(b.doc, 'Anna'), { Ville: 'Dax' }]]);
+    await new Promise(r => setTimeout(r, 8000));
+    await seen(a, 'Commune', r => r.Anna === 'Dax', 'A reçoit dans sa colonne renommée la saisie de B faite pendant l\'attente');
+    await waitFor(async () => /"id":"Commune"[^}]*"was":\["Ville"\]/.test((await lot(a.doc)).Synchro_Colonnes), 'l\'export de A suit sa colonne', 60000);
+    await waitFor(async () => !(await lot(a.doc)).Sync_Etat, 'A a renvoyé ce qui a changé pendant l\'attente', 90000);
+    await seen(b, 'Ville', r => r.Céline === 'Agde', 'B reçoit la saisie de A faite pendant l\'attente');
+    assert.ok(!(await columns(b.doc)).includes('Commune'), 'B garde sa colonne, sans colonne de plus');
+    await waitFor(async () => /"id":"Ville"[^}]*"as":"Commune"/.test((await lot(b.doc)).Synchro_Colonnes), 'le retour de B suit le nouveau nom de A', 60000);
+    await applyActions(b.doc, [['UpdateRecord', 'Fiches', await idOf(b.doc, 'Basile'), { Ville: 'Nice' }]]);
+    await seen(a, 'Commune', r => r.Basile === 'Nice', 'après le renommage, A reçoit les saisies de B');
+    step('Échange, colonne renommée chez A : les saisies faites des deux côtés pendant l\'attente arrivent, B garde sa colonne et son retour suit le nouveau nom');
+
+    // 2. B renomme la sienne.
+    await page.goto('about:blank');
+    await applyActions(b.doc, [['RenameColumn', 'Fiches', 'Ville', 'Localite']]);
+    await waits(b.doc, 'Ville', 'la table attend chez B');
+    await applyActions(b.doc, [['UpdateRecord', 'Fiches', await idOf(b.doc, 'Céline'), { Localite: 'Pau' }]]);
+    await waitFor(async () => (await lot(b.doc)).Sync_Etat < 0, 'la marque du lot de B garde l\'heure de la saisie faite pendant l\'attente', 15000);
+    await new Promise(r => setTimeout(r, 8000));
+    await openWidget(b.url);
+    await waitFor(async () => /"id":"Localite"[^}]*"as":"Commune"/.test((await lot(b.doc)).Synchro_Colonnes), 'le retour de B suit sa colonne renommée', 90000);
+    await waitFor(async () => !(await lot(b.doc)).Sync_Etat, 'B a renvoyé ce qui a changé pendant l\'attente', 90000);
+    await seen(a, 'Commune', r => r.Céline === 'Pau', 'A reçoit la saisie que B a faite pendant l\'attente');
+    await applyActions(a.doc, [['UpdateRecord', 'Fiches', await idOf(a.doc, 'Basile'), { Commune: 'Metz' }]]);
+    await seen(b, 'Localite', r => r.Basile === 'Metz', 'B reçoit dans sa colonne renommée');
+    assert.deepEqual((await columns(a.doc)).filter(c => /Ville|Commune|Localite/.test(c)), ['Commune'], 'A n\'a pas de colonne de plus');
+    step('Échange, colonne renommée chez le participant : son retour suit sa colonne, la saisie faite pendant l\'attente repart, A la reçoit');
   }
   // --- Références conservées, choix par colonne (0.27) : une colonne Référence vers une autre table de l'export
   // devient une vraie Référence chez le destinataire (elle affiche la même colonne et suit une ville renommée) ;
@@ -3278,8 +3571,8 @@ try {
     step('Protection : Grist refuse les règles (colonne effacée) — message précis, aucun export, avis dans l\'onglet, règle d\'autrui intacte ; corrigée, tout reprend');
   }
 
-  // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_MULTI=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_STATUS=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
-  const only = Object.entries({ EXCHANGE: exchangeSteps, MULTI: multiExportSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, STATUS: statusSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
+  // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_MULTI=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_STATUS=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_RENAME=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
+  const only = Object.entries({ EXCHANGE: exchangeSteps, MULTI: multiExportSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, STATUS: statusSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, RENAME: renameSteps, RENAMEX: renameExchangeSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
   if (only) {
     await only[1]();
     assert.deepEqual(errors, [], 'aucune erreur dans la console');
@@ -4341,6 +4634,7 @@ try {
   await adoptSteps();
   await matchSteps();
   await newColumnsSteps();
+  await renameSteps();
   await layoutSteps();
   await linksSteps();
   await formatSteps();

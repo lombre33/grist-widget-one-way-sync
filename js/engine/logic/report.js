@@ -70,17 +70,20 @@ export const driftResult = (drift, labelCol, droppedCols) => ({
 });
 
 // Ce que la carte montre d'une table : compteurs, colonne qui nomme les lignes, historique depuis
-// la visite précédente (`lastVisit`, secondes ; dont les colonnes ajoutées par la SOURCE, `added`),
+// la visite précédente (`lastVisit`, secondes ; dont les colonnes ajoutées par la SOURCE, `added`, et celles qu'elle a renommées, `renamed`),
 // valeurs retouchées à la main (`drift`), doublons du rattachement (`matching`, voir match-report.js). Table verrouillée que la
 // personne ne peut pas recopier (`locked`) : rien de plus.
 export function tableResult({ entry, stats, copyCols, types, links, relinkable, formulas, structure, numbers, drift, dropped, pending, gaps, files, matching, error, locked }, groups, lastVisit) {
   if (error) return { table: entry.table, error };
   if (locked) return { table: entry.table, stats, dest: entry.dest, locked: true };
-  const labelCol = copyCols.some(([from]) => from === entry.label) ? entry.label : (copyCols[0] || [])[0];
+  // La colonne qui nomme les lignes suit son renommage à la SOURCE (voir renamed.js).
+  const label = (entry.renamedCols || []).reduce((id, r) => (r.from === id ? r.to : id), entry.label);
+  const labelCol = copyCols.some(([from]) => from === label) ? label : (copyCols[0] || [])[0];
   const recent = recentChanges(groups.get(entry.table) || [], labelCol, lastVisit, Infinity, { copyCols, numbers });
   const added = (entry.addedCols || []).filter(a => a.at > (lastVisit || 0));
+  const renamed = (entry.renamedCols || []).filter(a => a.at > (lastVisit || 0));
   return {
-    table: entry.table, stats, dest: entry.dest, copyCols, labelCol, labelCols: copyCols.map(([c]) => c), types, links, formulas, structure: structure || null, recent, added, files, matching: matching || null,
+    table: entry.table, stats, dest: entry.dest, copyCols, labelCol, labelCols: copyCols.map(([c]) => c), types, links, formulas, structure: structure || null, recent, added, renamed, files, matching: matching || null,
     relinkable: (relinkable || []).map(s => ({ from: s.from, to: s.to, list: s.list, target: s.target })),
     ...driftResult(drift, labelCol, dropped), ...reviewResult(pending, gaps, labelCol),
   };

@@ -427,7 +427,27 @@
 //         peut endormir un onglet caché : un secours, pas une promesse.
 //         Rien n'est écrit dans un document sans le geste de créer la table. Port, tables d'avant, codes (`CODE_FORMAT` 2) et texte des
 //         formules de `Synchro` inchangés (`formulas-golden` vert).
-export const ENGINE_VERSION = '5.10.0';
+// 5.11.0 (22 décembre 2026, audit externe, lot 6 : colonne renommée, rattachement par plusieurs colonnes, durée de conservation) :
+//         (1) **Colonne renommée ou supprimée dans la SOURCE.** Les formules de `Synchro` lisent les colonnes par leur nom : une table
+//         dont une colonne envoyée, ou lue par son filtre, manque n'envoie plus rien (lot `{"lignes": [], "total": 0, "absentes": [...]}`,
+//         suivi `gel:<colonnes>`, marque du lot négative : l'heure de la première modification faite pendant l'attente). La page d'un
+//         propriétaire remet l'export d'accord (`repairRenames`, `repairFrozen` par `startAutoCatchUp(onDone, { frozen })`) : colonne
+//         renommée suivie par son numéro Grist (`refs` de l'entrée de l'export ; témoin : sa place dans les dépendances de `MajLe`), envoyée
+//         sous son nouveau nom avec `was` (anciens noms) dans la description signée ; colonne supprimée retirée de l'export ; filtre jamais
+//         élargi. La CIBLE range la colonne renommée dans la même colonne d'ici (`followSourceRenames`) et dit une table gelée (`absent`).
+//         Échange : l'export de retour dit `was` (`returnRenames`), et le document qui a renommé lit encore l'ancien nom dans ce que
+//         l'autre a envoyé avant de l'apprendre (`exchangeColumns(…, aliases)`). `thawMarks` : Grist ne recalcule pas une formule de
+//         déclenchement pour un renommage, le rattrapage rend positive la marque d'une table dégelée à la main. Tant qu'une table
+//         attend (`readsMissing`), `refreshMajLe` ne retire rien de la liste que suit `MajLe` (le témoin) et `refreshOptions` laisse
+//         sa description : un appel parti d'un état lu avant la remise d'accord ne la défait pas.
+//         (2) **Rattachement par plusieurs colonnes** : `match` d'une destination = un nom ou une liste d'au plus `MATCH_MAX` (3).
+//         (3) **Durée de conservation** : `oubli` (jours) dans la note d'un journal ; `forgetOld` vide, une fois par heure au plus, ce que
+//         vide `cleanJournal`, pour ce qui est arrivé depuis plus longtemps. Sans `oubli`, rien ne change. Jamais en Échange.
+//         (4) **Repère des coups d'œil pris après les écritures de la page** (`markOwnWrites` de `target/loop.js`, une comparaison
+//         `docChanges` de plus par passage qui écrit) : une retouche faite à la main dans les secondes qui suivent une écriture de la
+//         page est relue au coup d'œil suivant, plus au passage de routine (défaut de la 5.8.0, trouvé par le parcours complet).
+//         **Le texte des formules de `Synchro` change** (`formulas-golden` mis à jour). Port, noms de tables et codes (`CODE_FORMAT` 2) inchangés.
+export const ENGINE_VERSION = '5.11.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

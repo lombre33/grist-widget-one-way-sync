@@ -91,7 +91,7 @@ test('suivi des clés et envoi coupé : une colonne de déclenchement, nommée c
   const mark = syncColumns(['Contacts']).find(c => c.id === 'Sync_Etat');
   assert.deepEqual(mark, { id: 'Sync_Etat', type: 'Any', isFormula: false, formula: state, recalcWhen: 0 });
   assert.match(state, /^import json\nif \$Synchro_Type == "echange":\n  now = NOW\(\)\.timestamp\(\)\n/, 'echange : l\'heure de la recopie');
-  assert.match(state, /  return json\.dumps\(\[e for e in old if e\[0\] > now - 10\] \+ \[\[now, wrote\]\]\)\nif \$Synchro_Type == "lot":\n  lot = json\.loads\(\$Synchro_Lot or "\{\}"\)\n  if lot\.get\("depuis"\) and not lot\.get\("renvoi"\):\n/,
+  assert.match(state, /  return json\.dumps\(\[e for e in old if e\[0\] > now - 10\] \+ \[\[now, wrote\]\]\)\nif \$Synchro_Type == "lot":\n  lot = json\.loads\(\$Synchro_Lot or "\{\}"\)\n  held = isinstance\(value, \(int, float\)\) and value < 0\n  if lot\.get\("absentes"\):\n    import time\n    return value if held else -\(value or time\.time\(\) - 5\)\n  if held: value = -value\n  if lot\.get\("depuis"\) and not lot\.get\("renvoi"\):\n/,
     'echange : les recopies des deux dernières fenêtres ; lot : un renvoi coupé ne pose pas de marque');
   assert.match(state, /    return min\(value, lot\["depuis"\]\) if value else lot\["depuis"\]\n  return value\nif \$Synchro_Type != "suivi": return value\n/, 'la plus ancienne date reste');
   assert.match(state, /  b = h \* 256 >> 32\n  sums\[b\] = \(sums\[b\] \+ h\) & 0xffffffff\n  if r\.id > top: fresh\[b\] = \(fresh\[b\] \+ h\) & 0xffffffff/,
@@ -115,6 +115,8 @@ test('MajLe suit les colonnes envoyées, leur texte affiché et Supprime', () =>
   cols[1] = { ...cols[1], recalcWhen: 0, recalcDeps: ['L', 3, 4, 5, 9] };
   assert.equal(majleAction(cols, ['Nom', 'Lieu']), null, 'déjà à jour');
   assert.deepEqual(majleAction(cols, ['Nom'])[3].recalcDeps, ['L', 3, 5], 'une colonne retirée de l\'export');
+  assert.equal(majleAction(cols, ['Nom'], { keep: true }), null, 'table en attente : rien ne sort de la liste (témoin d\'un renommage)');
+  assert.deepEqual(majleAction(cols, ['Nom', 'Interne'], { keep: true })[3].recalcDeps, ['L', 3, 4, 5, 6, 9], 'elle peut grandir');
   assert.equal(majleAction(cols.filter(c => c.colId !== 'MajLe'), ['Nom']), null);
   assert.equal(majleAction(cols.filter(c => c.colId !== 'Supprime'), ['Absente']), null);
 });

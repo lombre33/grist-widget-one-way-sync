@@ -7,6 +7,7 @@ import { docFormat } from './docformat.js';
 import { TABLE_NOTE_MAX, cleanNote } from './descriptions.js';
 import { cleanFormula } from './column-formulas.js';
 import { isPos } from './layout.js';
+import { wasOf } from './renamed.js';
 
 const CODE_PREFIX = 'GRISTSYNC2.';
 const SECRET = /^[0-9a-f]{32}$/;
@@ -96,7 +97,8 @@ function schemaColumn(column, withOpts) {
   if (!withOpts) return head;
   const kept = opts ? columnOptions(type, opts, { extras: true }) : null;
   const docInfo = docFormat(column.doc); // langue et monnaie du document de la SOURCE (voir docformat.js)
-  return { ...head, ...schemaAim(column), ...(kept ? { opts: kept } : {}), ...(docInfo ? { doc: docInfo } : {}), ...schemaNotes(column) };
+  const was = wasOf(column); // noms d'avant d'une colonne renommée à la SOURCE (voir renames.js)
+  return { ...head, ...schemaAim(column), ...(was.length ? { was } : {}), ...(kept ? { opts: kept } : {}), ...(docInfo ? { doc: docInfo } : {}), ...schemaNotes(column) };
 }
 
 // Un texte dit par l'autre document (courriel, identifiant, équipe, nom) : nettoyé comme `cleanLabel` (sans caractère de contrôle ni de sens d'écriture).

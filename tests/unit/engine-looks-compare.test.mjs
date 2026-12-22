@@ -38,9 +38,12 @@ async function ticks(n, ms = 10000) {
 const journalReads = doc => doc.reads.get(JOURNAL) || 0;
 
 // Une page de propriétaire ouverte sur un document qui reçoit, après un premier envoi recopié.
-async function openPage() {
+// `onCompare` : appelé à chaque fois que la page demande à Grist ce qui a changé, avant la réponse.
+async function openPage({ onCompare = () => {} } = {}) {
   const doc = fakeDoc();
-  startEngine({ port: fakePort(doc, { compare: true }) });
+  const port = fakePort(doc, { compare: true });
+  const compare = port.docChanges;
+  startEngine({ port: { ...port, docChanges: async (since) => { onCompare(doc); return compare(since); } } });
   await readSchema();
   await receive();
   forgetJournal(JOURNAL);
@@ -98,6 +101,59 @@ test('une retouche à la main dans la table reçue est relue au coup d\'œil sui
     await ticks(1);
     const result = state.results.get(tableKey(JOURNAL, 'Contacts'));
     assert.equal(result.driftCount, 1, 'la carte signale la retouche');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+// La page prend son repère après ses propres écritures : ce que Grist dit changé ensuite n'est jamais d'elle.
+test('une retouche à la main faite juste après une écriture de la page, dans la même table, est relue au coup d\'œil suivant', async () => {
+  const { doc } = await openPage();
+  try {
+    await ticks(6);
+    doc.tick(100);
+    dropLot(doc, alice('Paris'));
+    await ticks(1);
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Paris'], 'la page vient d\'écrire dans la table');
+    const row = doc.rows('Contacts')[0];
+    doc.apply([['UpdateRecord', 'Contacts', row.id, { Ville: 'Marseille' }]]); // retouche, avant le coup d'œil suivant de la page
+    await ticks(1);
+    assert.equal(state.results.get(tableKey(JOURNAL, 'Contacts')).driftCount, 1, 'la carte signale la retouche');
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Marseille'], 'et la retouche reste');
+    // Même chose quand la page n'a écrit que dans le journal (un renvoi sans effet : seules les marques des versions changent).
+    doc.apply([['UpdateRecord', 'Contacts', row.id, { Ville: 'Paris' }]]);
+    await ticks(3);
+    assert.equal(state.results.get(tableKey(JOURNAL, 'Contacts')).driftCount, 0, 'retouche défaite à la main : plus d\'écart');
+    doc.tick(100);
+    dropLot(doc, alice('Paris'));
+    await ticks(1);
+    assert.ok(doc.rows(JOURNAL).filter(r => r[KEY_COL] === 'k1').every(r => r[APPLIED_COL]), 'le renvoi est marqué, sans rien changer à la table');
+    doc.apply([['UpdateRecord', 'Contacts', row.id, { Ville: 'Nice' }]]);
+    const reads = journalReads(doc);
+    await ticks(1);
+    assert.equal(state.results.get(tableKey(JOURNAL, 'Contacts')).driftCount, 1, 'la retouche qui suit est signalée aussi');
+    await ticks(9);
+    assert.equal(journalReads(doc) - reads, 1, 'un seul passage pour elle');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('un envoi déposé pendant qu\'un passage écrit est pris au coup d\'œil suivant', async () => {
+  let compares = 0;
+  let during = null;
+  const { doc } = await openPage({ onCompare: (grist) => { compares++; if (during && compares === during.at) during.drop(grist); } });
+  try {
+    await ticks(6);
+    doc.tick(100);
+    dropLot(doc, alice('Paris'));
+    // La page demande ce qui a changé (elle voit l'envoi, passe et écrit), puis prend son repère : le second envoi se dépose juste avant.
+    during = { at: compares + 2, drop: (grist) => { grist.tick(100); dropLot(grist, alice('Bordeaux')); } };
+    await ticks(1);
+    assert.equal(compares, during.at, 'le repère est pris après les écritures du passage');
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Paris'], 'le premier envoi est recopié, le second vient de se déposer');
+    await ticks(1);
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Bordeaux'], 'il est recopié au coup d\'œil suivant, pas cinq minutes plus tard');
   } finally {
     mock.timers.reset();
   }

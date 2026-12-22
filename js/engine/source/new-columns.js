@@ -4,6 +4,7 @@
 // les ignorer les range parmi les colonnes connues. Un export peut les envoyer seul (`autoCols`) : jamais par défaut, jamais en Échange.
 import { exportFlags, knownColumns, newColumns, widenedSelection } from '../logic/new-columns.js';
 import { setExport } from '../logic/notes.js';
+import { notedRefs } from '../logic/renames.js';
 import { readSchema, withLock } from '../port.js';
 import { finishEdit, saveChosenExport } from './export.js';
 import { readSourceNote, updateSourceNote } from './synchro.js';
@@ -28,7 +29,7 @@ export async function pendingColumns(exp) {
   if (!tracked(exp)) return [];
   const schema = await readSchema();
   const entry = readSourceNote(schema).exports.find(e => e.id === exp.id) || {};
-  return newColumns(schema, exp.tables, entry.known);
+  return newColumns(schema, exp.tables, entry.known, entry.refs);
 }
 
 // Les envoyer : l'export est enregistré avec ces colonnes en plus (ses autres choix inchangés), sa table renvoyée (voir finishEdit).
@@ -47,7 +48,8 @@ export async function sendNewColumns(exp, progress) {
 // Les ignorer : elles sont connues, l'export ne les envoie pas et n'en parle plus.
 export async function dismissNewColumns(exp) {
   const schema = await readSchema();
-  await updateSourceNote(note => setExport(note, exp.id, { known: knownColumns(schema, exp.tables) }));
+  const known = knownColumns(schema, exp.tables);
+  await updateSourceNote(note => setExport(note, exp.id, { known, refs: notedRefs(schema, exp.tables, known) }));
 }
 
 // Exports qui les envoient seuls (`autoCols`) : rend vrai si l'un d'eux en a envoyé. Une table que le renvoi met en attente repart au

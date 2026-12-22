@@ -140,6 +140,27 @@ export function fakeDoc({ docId = 'abcdefghijkl', email = 'test@fake.local', nam
           }
         }
         for (const row of table.rows) delete row[args[0]];
+        // Comme Grist (vérifié en 1.7.23) : le numéro de la colonne sort des colonnes que suit une formule de déclenchement
+        // (recalcDeps), et la prochaine colonne créée reprend le plus petit numéro libre après le plus grand qui reste.
+        if (gone) {
+          for (const c of columnRows()) {
+            if (!Array.isArray(c.recalcDeps) || !c.recalcDeps.includes(gone.id)) continue;
+            const left = c.recalcDeps.slice(1).filter(r => r !== gone.id);
+            c.recalcDeps = left.length ? ['L', ...left] : null;
+          }
+          nextColumn = Math.max(0, ...columnRows().map(c => c.id)) + 1;
+        }
+        return null;
+      }
+      // Colonne renommée : son numéro et ses valeurs restent, les formules de déclenchement la suivent toujours (recalcDeps garde son numéro).
+      case 'RenameColumn': {
+        const table = need(tableId);
+        const column = table.columns.find(c => c.colId === args[0]);
+        if (!column) throw new Error(`Column not found "${args[0]}"`);
+        if (table.columns.some(c => c.colId === args[1])) throw new Error(`Column already exists "${args[1]}"`);
+        column.colId = args[1];
+        if (column.label === args[0]) column.label = args[1];
+        for (const row of table.rows) { row[args[1]] = row[args[0]]; delete row[args[0]]; }
         return null;
       }
       // Règle de mise en forme conditionnelle d'une colonne (au niveau de la colonne) : sa colonne cachée, sans formule.

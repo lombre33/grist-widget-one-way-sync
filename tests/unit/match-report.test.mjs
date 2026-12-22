@@ -80,3 +80,40 @@ test('mergeActions : plusieurs couples en un seul lot, valeurs de la dernière v
   ]);
   assert.deepEqual(mergeActions({ journalRows: [], destRows, copyCols, matchCol: 'Nom', destTable: 'Dest' }), { count: 0, actions: [] });
 });
+
+// Rattachement par plusieurs colonnes (voir logic/match-key.js) : la valeur montrée réunit les colonnes, et rien n'est dit
+// d'une ligne qui ne partage qu'une partie de la clé.
+test('plusieurs colonnes : une ligne d\'ici n\'est rattachée que si toutes se lisent pareil', () => {
+  const cols = [['Nom', 'Nom'], ['Prenom', 'Prenom'], ['Tel', 'Tel']];
+  const journalRows = [v(1, 'a', 10, { Nom: 'Durand', Prenom: 'Anne' }), v(2, 'b', 10, { Nom: 'Durand', Prenom: 'Paul' }), v(3, 'c', 10, { Nom: 'Martin', Prenom: '' })];
+  const destRows = [here(1, 'durand', '', { Prenom: 'ANNE', Note: 'à moi' }), here(2, 'Durand', '', { Prenom: 'Luc' }), here(3, 'Martin', '', { Prenom: '' })];
+  const plan = planConsolidation({ journalRows, destRows, copyCols: cols, destTable: 'Dest', journalTable: 'J', matchCol: ['Nom', 'Prenom'] });
+  assert.deepEqual(plan.attached.map(([row, version]) => [row.id, version.row.id_sync]), [[1, 'a']], 'Anne seule : ni Luc (autre prénom), ni Martin (prénom vide)');
+  assert.equal(plan.stats.added, 2, 'Paul et Martin arrivent en plus');
+  // Par le nom seul, comme avant : Durand reprend la première ligne Durand, Martin la sienne.
+  const byName = planConsolidation({ journalRows, destRows, copyCols: cols, destTable: 'Dest', journalTable: 'J', matchCol: 'Nom' });
+  assert.deepEqual(byName.attached.map(([row]) => row.id).sort(), [1, 2, 3]);
+});
+
+test('plusieurs colonnes : une colonne de rattachement qui ne reçoit rien, et rien n\'est rattaché', () => {
+  const journalRows = [v(1, 'a', 10, { Nom: 'Durand' })];
+  const destRows = [here(1, 'Durand', '', { Prenom: 'Anne' })];
+  const plan = planConsolidation({ journalRows, destRows, copyCols, destTable: 'Dest', journalTable: 'J', matchCol: ['Nom', 'Prenom'] });
+  assert.equal(plan.attached.length, 0, 'jamais sur une partie de la clé');
+  assert.equal(plan.stats.added, 1);
+  assert.equal(matchReport({ journalRows, destRows, copyCols, matchCol: ['Nom', 'Prenom'] }), null);
+});
+
+test('plusieurs colonnes : ce qui se répète et ce qui est en double se disent avec toutes les valeurs', () => {
+  const cols = [['Nom', 'Nom'], ['Prenom', 'Prenom']];
+  const journalRows = [v(1, 'a', 10, { Nom: 'Durand', Prenom: 'Anne' }), v(2, 'b', 10, { Nom: 'Durand', Prenom: 'Anne' }), v(3, 'c', 10, { Nom: 'Durand', Prenom: 'Paul' })];
+  const destRows = [here(1, 'Durand', 'a', { Prenom: 'Anne' }), here(2, 'Durand', 'b', { Prenom: 'Anne' }), here(3, 'Durand', 'c', { Prenom: 'Paul' }),
+    here(4, 'DURAND', '', { Prenom: 'paul' }), here(5, 'Durand', '', { Prenom: 'Zoé' })];
+  const got = matchReport({ journalRows, destRows, copyCols: cols, matchCol: ['Nom', 'Prenom'] });
+  assert.equal(got.col, 'Nom + Prenom');
+  assert.deepEqual(got.repeated, { count: 1, rows: 2, samples: [{ value: 'Durand · Anne', n: 2 }] }, '« Durand » seul ne se répète pas : Paul a sa ligne');
+  assert.deepEqual(got.duplicates, { count: 1, samples: [{ value: 'DURAND · paul', here: 4, received: 3 }] });
+  const { count, actions } = mergeActions({ journalRows, destRows, copyCols: cols, matchCol: ['Nom', 'Prenom'], destTable: 'Dest' });
+  assert.equal(count, 1);
+  assert.deepEqual(actions, [['BulkRemoveRecord', 'Dest', [3]], ['BulkUpdateRecord', 'Dest', [4], { id_sync: ['c'], Nom: ['Durand'], Prenom: ['Paul'] }]]);
+});

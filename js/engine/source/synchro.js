@@ -10,7 +10,7 @@ import {
 import { cleanLabel } from '../logic/codes.js';
 import { RECALC_SPEC, majleAction, prepareSourceActions, syncColumns, syncFormulas } from '../logic/formulas.js';
 import { summaryActions } from '../logic/summary.js';
-import { endNotice, exportRowsActions, exportTables, hooksOf, optionsActions } from '../logic/exports.js';
+import { endNotice, exportRowsActions, exportTables, hooksOf, optionsActions, readsMissing } from '../logic/exports.js';
 import { filterColumns } from '../logic/filters.js';
 import { docFormatOf } from '../logic/docformat.js';
 import { keptKeys, readKeys, signText } from '../logic/trust.js';
@@ -222,10 +222,12 @@ export async function refreshMajLe(schema = null, rows = null) {
   schema ||= await readSchema();
   rows ||= await syncRows(schema);
   const sent = new Map(); // table -> colonnes envoyées par l'un de ses exports
+  const waiting = new Set(); // tables dont un export lit une colonne qui n'existe plus (voir readsMissing)
   for (const id of new Set(rows.map(r => r[EXPORT_COL]))) {
     // Une colonne de filtre compte aussi : une ligne qui entre dans le filtre doit partir.
     for (const { table, columns, filter } of exportTables(rows, id)) {
       sent.set(table, new Set([...(sent.get(table) || []), ...columns.map(c => c.id), ...filterColumns(filter)]));
+      if (schema.has(table) && readsMissing(schema.columns(table), { columns, filter })) waiting.add(table);
     }
   }
   const tables = [...sent].filter(([table]) => schema.has(table));
@@ -238,7 +240,7 @@ export async function refreshMajLe(schema = null, rows = null) {
     ...ordinary.flatMap(([table]) => (recalc(table) ? [] : prepareSourceActions(table, [RECALC_COL]))),
     ...ordinary.filter(([table]) => recalc(table) && (recalc(table).type !== RECALC_SPEC.type || recalc(table).formula !== RECALC_SPEC.formula))
       .map(([table]) => ['ModifyColumn', table, RECALC_COL, RECALC_SPEC]),
-    ...ordinary.map(([table, ids]) => majleAction(schema.columns(table), [...ids])).filter(Boolean),
+    ...ordinary.map(([table, ids]) => majleAction(schema.columns(table), [...ids], { keep: waiting.has(table) })).filter(Boolean),
     ...tables.filter(([table]) => summaryOf(table))
       .flatMap(([table, ids]) => summaryActions(table, schema.columns(table), summaryOf(table).by, [...ids], { refresh: true })),
   ];

@@ -530,6 +530,11 @@ test('colonnes reçues : une colonne nouvelle prend un nom libre et est notée ;
   assert.deepEqual(receivedColumns(entry, [], schema, null, 100).sent, entry.columns, 'sans description reçue : celles de l\'invitation');
   const swap = receivedColumns(entry, described([{ id: 'Nom', type: 'Text' }, { id: 'Secret', type: 'Text' }]), schema, new Set(['Nom']), 100);
   assert.deepEqual(swap.sent.map(c => c.id), ['Nom'], 'Échange : une colonne que cet export n\'envoie pas est écartée');
+  // Échange, colonne renommée ici (Note s'appelait Avis) : ce que l'autre a envoyé avant de l'apprendre vise encore Avis, et arrive dans Note.
+  const late = described([{ id: 'Nom', type: 'Text', as: 'Nom' }, { id: 'Avis', type: 'Text', as: 'Avis' }]);
+  assert.deepEqual(receivedColumns(entry, late, schema, new Set(['Nom', 'Note']), 100).entry.map, { Nom: 'Nom' }, 'sans les anciens noms : écartée');
+  const followed = receivedColumns(entry, late, schema, new Set(['Nom', 'Note']), 100, { aliases: { Avis: 'Note' } });
+  assert.deepEqual([followed.sent.map(c => c.id), followed.entry.map], [['Nom', 'Avis'], { Nom: 'Nom', Avis: 'Note' }]);
 });
 
 // Échange et pièces jointes : une version n'est écrite qu'avec tous ses fichiers (sinon la cellule incomplète

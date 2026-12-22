@@ -136,4 +136,12 @@ test('logique : type, colonnes à signaler, étape, aperçu', async (t) => {
     assert.deepEqual({ ...preview, samples: preview.samples.map(s => s.here.length) },
       { added: 2, attached: 1, match: 'Nom', overwritten: 1, filled: 1, untouched: 1, samples: [40] });
   });
+  await t.test('adoptionPreview : un rattachement par plusieurs colonnes se dit avec toutes', () => {
+    const row = { id: 1, Nom: 'Durand', Prenom: 'Anne', Ville: 'Paris' };
+    const version = { id: 7, row: { Nom: 'Durand', Prenom: 'Anne', Ville: 'Lyon', id_sync: 'k1' } };
+    const copyCols = [['Nom', 'Nom'], ['Prenom', 'Prenom'], ['Ville', 'Ville']];
+    const preview = adoptionPreview({ attached: [[row, version]], stats: { added: 0, updated: 1, removed: 0 } }, { copyCols, destRows: [row], match: ['Nom', 'Prenom'] });
+    assert.equal(preview.match, 'Nom + Prenom');
+    assert.deepEqual(preview.samples, [{ key: 'Durand · Anne', col: 'Ville', here: 'Paris', sent: 'Lyon' }]);
+  });
 });

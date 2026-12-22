@@ -702,6 +702,26 @@ d'un document :
   journaux de retour d'un Échange ; des repères d'ajout et de retrait restent, sans nom, pour détecter un webhook supprimé à la main. **Limite** :
   l'historique propre à Grist (« Historique du document », annuler) garde les valeurs ; le widget n'y accède pas. Qui lit le document avant
   l'effacement a pu les lire.
+- **Durée de conservation du journal (0.33)** : par défaut rien ne change (« Sans limite », la décision du 12 novembre tient). Un propriétaire
+  de la CIBLE peut choisir, par réception et hors Échange, 7, 30, 90 ou 365 jours (`oubli` dans la note du journal) : le passage de recopie
+  d'une page ouverte (celle de toute personne qui recopie, éditeur compris) vide alors, au plus une fois par heure et par journal, ce que
+  viderait « Effacer l'historique », pour les seules versions arrivées depuis plus longtemps (heure d'arrivée, `Sync_Recu`). **Limites** :
+  rien n'est effacé page fermée ; les tables reçues ne sont pas touchées (une ligne gardée par l'option d'archive y reste) ; l'historique
+  propre à Grist et ses instantanés gardent les valeurs. La clé du formulaire ne peut que créer des lignes : qui la détient ne peut ni hâter
+  ni retarder l'oubli d'une version déjà là. Qui peut écrire la note du journal (un éditeur de la CIBLE) peut y mettre une durée : rien de
+  plus que ce que fait le bouton d'un propriétaire, mais sans sa confirmation, et seulement pour ce qui est arrivé depuis plus d'un jour (la durée notée est un nombre entier de jours).
+- **Colonne renommée ou supprimée dans la SOURCE (0.33)** : les formules de `Synchro` lisent les colonnes par leur nom. Avant, une colonne
+  envoyée renommée partait vide, et un filtre de lignes dont la colonne était renommée ne voulait plus rien dire : « est l'une de » ne gardait
+  plus rien (tout était effacé chez le destinataire), « n'est pas l'une de » laissait **tout** passer (des lignes que la personne gardait
+  partaient). Maintenant, une table dont une colonne lue manque **n'envoie plus rien** tant que l'export n'est pas remis d'accord (lot vide
+  qui dit les colonnes absentes, suivi des clés figé). La page d'un propriétaire suit une colonne renommée (reconnue par son numéro dans
+  Grist, témoin : sa place dans les dépendances de `MajLe`) ; un filtre n'est **jamais** élargi ni retiré tout seul (sa colonne supprimée :
+  la table attend un geste). Une colonne envoyée supprimée quitte l'export seule, avec un avis : c'est moins envoyer, jamais plus. Grist donne
+  le numéro d'une colonne supprimée à la suivante créée : sans témoin, la colonne est tenue pour supprimée, jamais remplacée par une autre.
+  Les anciens noms d'une colonne (`was`) partent dans la description signée des colonnes : un nom de colonne de plus est lisible par qui lit
+  déjà le journal.
+- **Rattachement par plusieurs colonnes (0.33)** : jusqu'à trois colonnes ; plus il y en a, moins une ligne d'ici est rattachée (toutes
+  doivent se lire pareil, aucune vide). Comme avant, une ligne rattachée prend les valeurs reçues : l'aperçu de la première recopie le dit.
 - **Fuites d'information, reste après l'audit de la 0.19** (voir « Ce que voit un lecteur ou le lien public ») :
   - le nom d'un webhook (nom de l'export) et sa condition (identifiant de l'export) se lisent par `_grist_Triggers` sur un
     document public : ils disent qu'un export existe, pas qui reçoit ni quoi ;

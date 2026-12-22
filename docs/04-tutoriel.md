@@ -369,11 +369,22 @@ Pour l'export :
 **Colonnes ajoutées après coup** : une colonne que vous ajoutez à une table de l'export ne part pas
 toute seule. La carte de l'export le dit (« N colonnes ne partent pas ») avec deux boutons :
 **Envoyer ces colonnes** enregistre l'export avec elles et renvoie la table, **Ne pas les envoyer**
-les range (la carte n'en parle plus). Une colonne renommée ou d'un autre type est dite par son nom
-(« la colonne « Ville » n'existe plus ; « Commune » est du même type, elle a sans doute été
-renommée ») : **Modifier** remet l'export d'accord. À l'étape Contenu, la case « Envoyer aussi les
+les range (la carte n'en parle plus). Une colonne dont le type a changé est dite par son nom :
+**Modifier** remet l'export d'accord. À l'étape Contenu, la case « Envoyer aussi les
 futures colonnes que j'ajouterai à ces tables » (section **Pour la suite**, décochée d'emblée) les envoie
 seules quand un propriétaire ouvre la page du widget.
+
+**Colonne renommée ou supprimée dans la SOURCE.** Une colonne envoyée que vous renommez est **suivie** :
+dès qu'un propriétaire ouvre la page du widget (n'importe quel onglet), l'export l'envoie sous son
+nouveau nom, et elle arrive toujours dans la même colonne chez vos destinataires, qui garde son nom chez
+eux. Entre le renommage et cette ouverture, **rien ne part de la table** (elle partirait avec une colonne
+vide) : la carte du destinataire le dit (« la SOURCE n'envoie plus rien de cette table pour l'instant »),
+et ce qui a changé pendant l'attente repart ensuite tout seul, sans tout renvoyer. Le filtre de lignes
+suit de même sa colonne renommée ; il n'est jamais élargi tout seul. Une colonne envoyée que vous
+**supprimez** quitte l'export (la carte le dit pendant un jour : « a quitté l'export ») ; vos destinataires
+gardent ce qu'ils en avaient reçu. Si c'est la colonne lue par un filtre qui est supprimée, rien ne part de
+la table tant que vous n'avez pas refait ou retiré la condition (« Rien ne part de la table … », puis
+**Modifier**). L'historique des envois note le renommage et la colonne partie.
 
 ![Colonnes ajoutées à une table de l'export, qui ne partent pas](images/39-source-colonnes-ajoutees.png)
 
@@ -475,7 +486,11 @@ demande où la ranger, dans une fenêtre qui s'ouvre seule :
   rangez d'abord la colonne clé de la SOURCE (un code, un numéro…) dans la colonne qui contient la
   même clé chez vous, puis choisissez cette colonne ; seules celles qui reçoivent quelque chose sont
   proposées. Pour ajouter une colonne aux lignes que vous avez déjà (des montants, par exemple),
-  rattachez par la colonne clé et laissez « Nouvelle colonne » pour les montants .
+  rattachez par la colonne clé et laissez « Nouvelle colonne » pour les montants.
+  Si une seule colonne ne suffit pas à reconnaître une ligne (deux personnes de même nom, un code qui ne
+  vaut qu'avec son année), ajoutez-en une deuxième, puis une troisième (« Et aussi par la colonne ») : une
+  ligne d'ici n'est alors rattachée que si elle a la même valeur dans **chacune** de ces colonnes, et une
+  ligne dont l'une d'elles est vide n'est rattachée à rien.
   Deux valeurs qui se lisent pareil sont rapprochées même si elles ne sont pas écrites tout à fait de la
   même façon (espace insécable ou en fin de texte, majuscules, accents, apostrophe courbe). Chaque ligne
   d'ici n'est rattachée qu'à une ligne de la SOURCE : si plusieurs lignes de la SOURCE ont la même valeur,
@@ -690,6 +705,17 @@ document ») n'est pas touché.
 
 ![Effacer l'historique d'une réception](images/31-cible-effacer-historique.png)
 
+**Durée de conservation du journal.** Dans **Options** de la carte d'une réception (propriétaires, hors
+Échange), le réglage « Historique et lignes supprimées : durée de conservation dans le journal » vaut
+« Sans limite » d'emblée : rien n'est effacé sans un clic sur **Effacer l'historique**. Avec une durée
+(7, 30, 90 ou 365 jours), le widget fait de lui-même, page ouverte et au plus une fois par heure, ce que
+fait ce bouton, mais seulement pour ce qui a dépassé cet âge : l'avant des modifications et les valeurs
+des lignes supprimées dans la SOURCE quittent le journal, et l'historique de la carte ne remonte pas plus
+loin. Utile quand des données personnelles circulent : une ligne supprimée dans la SOURCE ne laisse alors
+plus de trace durable dans le journal. Vos tables ne sont pas touchées, la synchronisation continue, et
+l'historique propre à Grist (« Historique du document », instantanés) n'est pas concerné : le widget n'y a
+pas accès.
+
 **Diagnostic** (Réglages, **Copier le diagnostic**) : version, état des exports et des réceptions,
 erreurs récentes. Il ne contient aucune donnée de vos tables, ni courriel, code ou lien : on peut le
 joindre à un message d'aide.
@@ -744,6 +770,10 @@ Il faut un **propriétaire** de chaque côté (chacun envoie par son propre webh
 Une case `Supprime` est ajoutée aux tables : cochée d'un côté, la ligne disparaît de l'autre et reste, cochée, là où elle a été cochée. Une
 ligne déjà présente dans la CIBLE, sans clé, reste à ce document. Arrêter, d'un côté ou de l'autre,
 arrête les deux sens ; les tables gardent leurs lignes.
+
+Une colonne renommée dans l'un des deux documents est suivie comme en sens unique (voir « Colonne
+renommée ou supprimée dans la SOURCE ») : chacun garde le nom de sa colonne, et ce qui a été saisi des deux
+côtés entre le renommage et l'ouverture de la page du widget par un propriétaire arrive ensuite.
 
 ### Échange à plusieurs
 
@@ -866,7 +896,8 @@ document en lecture seule) présente les nouveautés, puis, sur un second écran
 | La CIBLE dit « N lignes ont été modifiées dans la SOURCE, mais ces modifications ne sont pas arrivées » | Un webhook coupé à la main dans Grist puis rallumé (rien n'est mis en file pendant la coupure), ou un envoi perdu : la ligne existe ici mais garde son ancienne valeur | **Tout renvoyer** depuis la SOURCE ; pour suspendre un envoi, **Mettre en pause** plutôt que le bouton de Grist |
 | La CIBLE signale des lignes non arrivées | Changement trop gros pour un seul envoi, ou envoi par tranches interrompu (page du widget SOURCE fermée) | Ouvrir la page du widget dans la SOURCE (il envoie le reste seul), sinon **Tout renvoyer** |
 | Des lignes manquent dans la CIBLE alors que la SOURCE dit avoir envoyé | Rien n'est arrivé, ou ce qui est arrivé attend d'être recopié (page fermée, cachée, ou un autre onglet du même navigateur qui avance seul) | Sur la carte de la réception : **Dernier envoi arrivé** et **envois arrivés pas encore recopiés** ; **Copier l'état pour la SOURCE** (sous **Plus d'actions**) donne à la personne qui envoie de quoi comprendre (ni code, ni lien, ni valeur de vos tables) |
-| La carte de l'export signale une table introuvable ou des colonnes changées | Table ou colonne renommée, supprimée ou changée de type dans la SOURCE | Lui rendre son nom, ou **Modifier** l'export et cocher de nouveau les bonnes colonnes |
+| La carte de l'export signale une table introuvable ou des colonnes changées | Table renommée ou supprimée, colonne changée de type dans la SOURCE | Rendre son nom à la table, ou **Modifier** l'export et cocher de nouveau ce qui doit partir |
+| La CIBLE dit « la SOURCE n'envoie plus rien de cette table pour l'instant » | Une colonne envoyée, ou lue par le filtre de lignes, a été renommée ou supprimée dans la SOURCE : rien ne part de la table tant que l'export n'est pas remis d'accord (elle partirait avec une colonne vide ou un filtre faux) | Un propriétaire de la SOURCE ouvre la page de son widget : l'export suit la colonne renommée et ce qui a changé repart seul ; si sa carte dit « Rien ne part de la table … », **Modifier** |
 | Un envoi est en erreur, « Invalid column « A » » | Une colonne qui n'est pas au widget (A, B, C d'une table faite à la main) est dans la table Synchro de la SOURCE : chaque envoi l'emporte, le journal la refuse | La carte **Colonnes en trop dans la table Synchro** les liste ; **Retirer** après sauvegarde de ce qu'elles contiennent, puis le widget débloque la file |
 | « Une table nommée Synchro existe déjà » | Une table de ce nom n'est pas celle du widget, qui ne la reprend pas | Accepter de la renommer (elle garde son contenu) ; le widget crée ensuite la sienne |
 | « Journal renommé » (CIBLE) ou « la table … qui reçoit vos envois est introuvable » (SOURCE) | La table du journal de la réception a été renommée ou supprimée dans la CIBLE : la SOURCE écrit toujours sous l'ancien nom, Grist ne la trouve plus | Rendre à la table exactement son nom d'origine (ou Ctrl+Z), puis reprendre les envois du destinataire s'il a été mis en pause |

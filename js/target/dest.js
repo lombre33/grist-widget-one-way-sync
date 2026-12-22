@@ -13,7 +13,8 @@ import { prepareDest, storeKey, updateJournalNote } from '../engine/target/journ
 import { keySlot, missingColumns, receivedDests, receivedJournals, receivedKey } from '../engine/logic/received.js';
 import { consolidateAll } from '../engine/target/loop.js';
 import { backButton, confirmDialog, el, failure, laterButton, message, openModal, pickField, run, withHelp } from '../ui.js';
-import { idleText, keptMatch, matchChoices } from './match.js';
+import { MATCH_MAX, matchNote } from '../engine/logic/match-key.js';
+import { idleText, matchChoices, matchFields } from './match.js';
 import { stepHelp } from '../tutorial.js';
 import { t, typeName } from '../i18n.js';
 
@@ -36,7 +37,7 @@ export function destField(schema, table) {
 }
 
 // Colonne qui reçoit chaque colonne envoyée (la même, une autre, ou une nouvelle), et colonne
-// commune qui rattache les lignes déjà là au lieu de les doubler. `read()` rend { map, match } ;
+// commune (ou plusieurs, jusqu'à MATCH_MAX) qui rattache les lignes déjà là au lieu de les doubler. `read()` rend { map, match } ;
 // `issues()` : les colonnes d'ici dont le type ne convient pas à ce qui est envoyé (voir fitIssues), dites
 // sous les champs à mesure que la personne choisit, et à confirmer avant de continuer (`confirmFit`).
 // La colonne de rattachement doit recevoir une colonne envoyée (js/target/match.js) : la liste ne propose que celles-là, se
@@ -57,23 +58,28 @@ export function mappingBlock(schema, table, dest, columns) {
     }),
   }));
   const mapNow = () => Object.fromEntries(maps.map(m => [m.id, m.field.value() || m.id]));
-  const matchItems = offered => [{ value: '', label: t('recv.match.none') }, ...offered.map(d => ({ value: d, label: d }))];
-  const match = pickField({
-    label: t('recv.match'), value: '', items: matchItems(matchChoices(destCols, mapNow()).offered),
-    onChange: () => { lost = ''; refreshMatch(); },
+  // Un champ par colonne de rattachement possible : le premier toujours, le suivant quand celui d'avant a un choix (matchFields).
+  const matchItems = (offered, i) => [{ value: '', label: t(i ? 'recv.match.noMore' : 'recv.match.none') }, ...offered.map(d => ({ value: d, label: d }))];
+  const matches = Array.from({ length: MATCH_MAX }, (_, i) => {
+    const field = pickField({ label: t(i ? 'recv.match.also' : 'recv.match'), value: '', items: matchItems([], i), onChange: () => { lost = []; refreshMatch(); } });
+    return { field, row: i ? el('div', { class: 'match-more hidden', 'data-match-more': String(i) }, el('label', {}, t('recv.match.also')), field) : field };
   });
   const matchNotes = el('div', { class: 'fit-notes' });
-  let lost = '';
-  // Après chaque changement de rangement : la liste suit, un choix qui ne reçoit plus rien est retiré (et dit), les colonnes qui ne
-  // reçoivent rien sont dites sous la liste.
+  let lost = [];
+  // Après chaque changement de rangement ou de choix : les listes suivent, un choix qui ne reçoit plus rien est retiré (et dit) avec
+  // ceux qui le suivaient, les colonnes qui ne reçoivent rien sont dites sous les listes.
   const refreshMatch = () => {
     const { offered, idle } = matchChoices(destCols, mapNow());
-    const before = match.value();
-    match.setItems(matchItems(offered));
-    if (offered.includes(lost)) lost = '';
-    if (before && !keptMatch(before, offered)) lost = before;
+    const state = matchFields(matches.map(m => m.field.value()), offered);
+    lost = [...new Set([...lost.filter(col => !offered.includes(col)), ...state.lost])];
+    state.fields.forEach((f, i) => {
+      // Une liste réduite à son premier choix vide le champ : celui d'un champ caché ne revient pas quand il se remontre.
+      matches[i].field.setItems(matchItems(f.shown ? f.offered : [], i));
+      if (i) matches[i].row.classList.toggle('hidden', !f.shown);
+    });
     matchNotes.replaceChildren(
-      ...(lost ? [el('p', { class: 'small msg msg-warn', role: 'status' }, t('recv.match.lost', { col: lost }))] : []),
+      ...lost.map(col => el('p', { class: 'small msg msg-warn', role: 'status' }, t('recv.match.lost', { col }))),
+      ...(state.kept.length > 1 ? [el('p', { class: 'small muted' }, t('recv.match.all', { cols: state.kept.join(' + ') }))] : []),
       ...(idle.length ? [el('p', { class: 'small muted' }, t('recv.match.idle', { cols: idleText(idle) }))] : []));
   };
   refresh();
@@ -82,13 +88,15 @@ export function mappingBlock(schema, table, dest, columns) {
     el('h3', {}, `${table} → ${dest}`),
     ...maps.map(m => el('div', { class: 'dest-row' }, el('span', {}, `${m.id} →`), m.field)),
     notes,
-    withHelp(el('label', {}, t('recv.match')), t('recv.match.help')), match, matchNotes);
+    withHelp(el('label', {}, t('recv.match')), t('recv.match.help')), ...matches.map(m => m.row), matchNotes);
   const read = () => {
     const map = mapNow();
     const targets = Object.values(map);
     if (new Set(targets).size !== targets.length) throw new Error('mapTwice');
-    if (match.value() && !targets.includes(match.value())) throw failure('matchUnmapped', { col: match.value() });
-    return { map, match: match.value() };
+    const chosen = matches.map(m => m.field.value());
+    const idle = chosen.find(col => col && !targets.includes(col));
+    if (idle) throw failure('matchUnmapped', { col: idle });
+    return { map, match: matchNote(matchFields(chosen, matchChoices(destCols, map).offered).kept) };
   };
   return { node, read, issues: () => fitIssues(columns, mapNow(), hereCols) };
 }

@@ -135,6 +135,20 @@ test('Échange : colonnes renvoyées sous leur nom d\'origine, correspondance d�
   assert.deepEqual(forged, { sent: [{ id: 'Commune', as: 'Ville' }], map: { Commune: 'Ville' } });
 });
 
+test('Échange : ce que l\'autre a envoyé sous l\'ancien nom d\'une colonne renommée ici arrive dans la colonne renommée', () => {
+  // L'export d'ici envoie maintenant Commune (avant : Ville) ; le participant, qui ne l'a pas encore appris, vise toujours Ville.
+  const allowed = new Set(['Nom', 'Commune']);
+  const late = [{ id: 'Nom', as: 'Nom' }, { id: 'Ville', as: 'Ville' }];
+  assert.deepEqual(exchangeColumns(late, allowed), { sent: [{ id: 'Nom', as: 'Nom' }], map: { Nom: 'Nom' } }, 'sans les anciens noms, la colonne est écartée (le défaut d\'avant)');
+  assert.deepEqual(exchangeColumns(late, allowed, {}, { Ville: 'Commune' }), { sent: late, map: { Nom: 'Nom', Ville: 'Commune' } });
+  assert.deepEqual(exchangeColumns([{ id: 'Ville', as: 'Commune' }], allowed, {}, { Ville: 'Commune' }).map, { Ville: 'Commune' }, 'une fois le nouveau nom appris, rien ne change');
+  // Un ancien nom ne donne accès qu'à la colonne qui l'a porté, et jamais à une colonne que l'export n'envoie pas.
+  assert.deepEqual(exchangeColumns([{ id: 'X', as: 'Salaire' }, { id: 'Y', as: 'Ville' }], allowed, {}, { Ville: 'Commune', Salaire: 'Paie' }).map, { Y: 'Commune' });
+  // Un nom repris depuis par une autre colonne envoyée d'ici désigne cette colonne-là.
+  assert.deepEqual(exchangeColumns([{ id: 'Ville', as: 'Ville' }], new Set(['Ville', 'Commune']), {}, { Ville: 'Commune' }).map, { Ville: 'Ville' });
+  assert.deepEqual(exchangeColumns([{ id: 'Z', as: '__proto__' }, { id: 'W', as: 'constructor' }], allowed, {}, { Ville: 'Commune' }).sent, [], 'aucun nom hérité d\'un objet');
+});
+
 test('lien mort : seul un lien définitivement mort est mis en pause par le widget', () => {
   const hook = (enabled, usage) => ({ id: 'h', fields: { enabled }, usage });
   const dead = { status: 'retrying', lastHttpStatus: 404, lastErrorMessage: '{"error":"Share not known"}', lastEventBatch: { status: 'failure', httpStatus: 404 } };

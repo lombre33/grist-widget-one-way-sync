@@ -46,7 +46,8 @@ export function dropExport(note, id) {
 // 'shrink'), n (lignes ou tables) }.
 export const EVENTS_KEPT = 30;
 const WHO_MAX = 80;
-const EVENT_KINDS = ['join', 'reinforce', 'resend', 'catchup', 'unblock', 'pause', 'autopause', 'resume', 'revoke', 'edit', 'editSent', 'shrink'];
+// 'colRename' et 'colGone' : une colonne renommée que l'export suit, une colonne supprimée qui le quitte (voir renames.js).
+const EVENT_KINDS = ['join', 'reinforce', 'resend', 'catchup', 'unblock', 'pause', 'autopause', 'resume', 'revoke', 'edit', 'editSent', 'shrink', 'colRename', 'colGone'];
 export function addEvent(note, exportId, { at, kind, who = '', n = 0 }) {
   const event = { at, kind, ...(who ? { who: String(who).slice(0, WHO_MAX) } : {}), ...(n ? { n } : {}) };
   const before = (note.historique || {})[exportId];
@@ -133,6 +134,14 @@ export function observeRows(note, exportId, counts, now, warn = true) {
   let next = { ...note, lignes: { ...(note.lignes || {}), [exportId]: { at: now, n: counts } } };
   for (const drop of drops) next = addEvent(next, exportId, { at: now, kind: 'shrink', who: drop.table, n: drop.n });
   return next;
+}
+
+// Colonnes qui ont quitté un export parce qu'elles n'existent plus, à montrer en avis pendant DROP_SHOWN_S : [{ table, col, at }],
+// la plus récente de chacune (`who` de l'événement : `Table.Colonne`).
+export function recentGone(events, now) {
+  const seen = new Set();
+  return events.filter(e => e.kind === 'colGone' && /^\w+\.\w+$/.test(e.who || '') && now - e.at < DROP_SHOWN_S && !seen.has(e.who) && seen.add(e.who))
+    .map((e) => { const [table, col] = e.who.split('.'); return { table, col, at: e.at }; });
 }
 
 // Baisses récentes à montrer en avis : la plus récente de chaque table, `at` et `n`, dans les DROP_SHOWN_S

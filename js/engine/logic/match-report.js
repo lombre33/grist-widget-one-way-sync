@@ -11,7 +11,7 @@
 import { DELETE_COL, KEY_COL, STATE_COL, chunk, groupBy, isBlank, isTrue } from './common.js';
 import { SETTLED_GONE } from './consolidation.js';
 import { latestByKey } from './journal.js';
-import { matchKey } from './match-key.js';
+import { jointKey, matchColumns, matchLabel, matchValues } from './match-key.js';
 
 // Exemples gardés pour la carte, et longueur d'une valeur montrée.
 export const SAMPLES = 3;
@@ -32,24 +32,30 @@ function ranks(destRows) {
   return new Map(sorted.map((r, i) => [r.id, i + 1]));
 }
 
-// Valeurs que plusieurs lignes de la SOURCE partagent dans la colonne de rattachement (`from`, colonne du journal).
+// Les valeurs de rattachement d'une ligne, telles qu'on les montre (« Durand · Anne » à plusieurs colonnes).
+const shown = (row, cols) => cols.map(col => clip(row[col])).join(' · ');
+
+// Valeurs que plusieurs lignes de la SOURCE partagent dans les colonnes de rattachement (`from`, colonnes du journal).
 function repeatedValues(versions, from) {
-  const groups = groupBy(versions.filter(v => matchKey(v.row[from])), v => matchKey(v.row[from]));
+  const key = v => jointKey(matchValues(v.row, from));
+  const groups = groupBy(versions.filter(key), key);
   const repeated = [...groups.values()].filter(list => list.length > 1).sort((a, b) => b.length - a.length);
   return {
     count: repeated.length,
     rows: repeated.reduce((sum, list) => sum + list.length, 0),
-    samples: repeated.slice(0, SAMPLES).map(list => ({ value: clip(list[0].row[from]), n: list.length })),
+    samples: repeated.slice(0, SAMPLES).map(list => ({ value: shown(list[0].row, from), n: list.length })),
   };
 }
 
-// Couples [ligne d'ici sans clé, ligne reçue] qui se lisent pareil dans la colonne de rattachement, dans l'ordre de la table d'ici :
+// Couples [ligne d'ici sans clé, ligne reçue] qui se lisent pareil dans les colonnes de rattachement, dans l'ordre de la table d'ici :
 // chaque ligne n'entre que dans un couple.
 export function duplicatePairs({ journalRows, destRows, matchCol }) {
+  const cols = matchColumns(matchCol);
+  const key = r => jointKey(matchValues(r, cols));
   const live = new Set(liveVersions(journalRows).map(v => v.row[KEY_COL]));
-  const received = groupBy(destRows.filter(r => live.has(r[KEY_COL]) && matchKey(r[matchCol])), r => matchKey(r[matchCol]));
-  return destRows.filter(r => isBlank(r[KEY_COL]) && matchKey(r[matchCol])).flatMap((row) => {
-    const twin = (received.get(matchKey(row[matchCol])) || []).shift();
+  const received = groupBy(destRows.filter(r => live.has(r[KEY_COL]) && key(r)), key);
+  return destRows.filter(r => isBlank(r[KEY_COL]) && key(r)).flatMap((row) => {
+    const twin = (received.get(key(row)) || []).shift();
     return twin ? [[row, twin]] : [];
   });
 }
@@ -58,15 +64,16 @@ export function duplicatePairs({ journalRows, destRows, matchCol }) {
 // null quand rien n'est à dire (pas de colonne de rattachement, ou ni valeur répétée ni doublon). `samples` : { value, n } pour
 // les valeurs répétées, { value, here, received } (rangs des deux lignes d'ici) pour les doublons.
 export function matchReport({ journalRows, destRows, copyCols, matchCol }) {
-  const from = matchCol ? (copyCols.find(([, to]) => to === matchCol) || [])[0] : '';
-  if (!from) return null;
+  const cols = matchColumns(matchCol);
+  const from = cols.map(col => (copyCols.find(([, to]) => to === col) || [])[0]);
+  if (!from.length || !from.every(Boolean)) return null;
   const repeated = repeatedValues(liveVersions(journalRows), from);
   const pairs = duplicatePairs({ journalRows, destRows, matchCol });
   if (!repeated.count && !pairs.length) return null;
   const rank = ranks(destRows);
   return {
-    col: matchCol, repeated,
-    duplicates: { count: pairs.length, samples: pairs.slice(0, SAMPLES).map(([row, twin]) => ({ value: clip(row[matchCol]), here: rank.get(row.id), received: rank.get(twin.id) })) },
+    col: matchLabel(cols), repeated,
+    duplicates: { count: pairs.length, samples: pairs.slice(0, SAMPLES).map(([row, twin]) => ({ value: shown(row, cols), here: rank.get(row.id), received: rank.get(twin.id) })) },
   };
 }
 

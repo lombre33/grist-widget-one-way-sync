@@ -378,9 +378,15 @@ deux pages pouvaient déplier le même envoi (versions en double, deux fois plus
   (`idsBeyond`, cent numéros : rien ne revient tant que le journal n'a pas grandi, donc rien n'est téléchargé au repos ; c'est ce qu'un autre poste
   a déjà recopié). Trois coups d'œil sans réponse de suite : la page reprend dix minutes le rythme d'avant (`LOOK_OFF_MS`). Sans `pickRows` dans le
   port : le rythme d'avant, toujours.
-- **Avec la comparaison de Grist** (`docChanges`, propriétaires) : les propres écritures de la page ne valent plus un passage de plus
-  (`applyCount`, `watch.own`), et un journal changé (un envoi arrivé, ou le travail d'un autre poste) se vérifie par un coup d'œil avant
-  toute lecture ; une destination retouchée à la main est relue tout de suite, comme avant.
+- **Avec la comparaison de Grist** (`docChanges`, propriétaires) : les propres écritures de la page ne valent plus un passage de plus, et un
+  journal changé (un envoi arrivé, ou le travail d'un autre poste) se vérifie par un coup d'œil avant toute lecture ; une destination retouchée à
+  la main est relue tout de suite, comme avant. Depuis la 5.11.0, un passage qui a écrit **prend son repère après ses écritures**
+  (`markOwnWrites` : une comparaison de plus, quelques millisecondes) : ce que Grist dit changé ensuite ne vient jamais de la page. Avant, Grist
+  disait « la table a changé » sans que la page sache si c'était elle, et une retouche faite à la main dans les dix secondes qui suivaient une de ses
+  écritures n'était relue qu'au passage de routine (cinq minutes). Ce qui change pendant le passage lui-même : un journal est regardé au coup d'œil
+  suivant (`watch.owed`), une destination que le passage n'a pas écrite est relue ; une retouche faite dans une table **pendant** que le passage y
+  écrit (entre sa relecture et son repère, quelques dizaines de millisecondes) attend encore le passage de routine. Sans réponse à cette
+  comparaison : le comportement d'avant (`watch.own`).
 - **Un journal n'est lu en entier qu'une fois par passage** : après le dépliage, seules les lignes nouvelles sont relues (par leur numéro, 200 au
   plus, `PICK_MAX` ; au-delà, relecture entière) ; les marques que le passage écrit sont reportées sur sa copie (`markedRows`).
 - **Un seul poste déplie un envoi** (`claimActions` de `logic/journal.js`) : le lot d'écritures du dépliage commence par basculer `Sync_Applique` de
@@ -496,6 +502,51 @@ l'hôte ne les demande pas (la table) ou que le port ne sait pas lire quelques l
 Essais : `tests/unit/status-table.test.mjs`, deux essais « onglet en arrière-plan » de `engine-looks.test.mjs` (contre-épreuve faite), et
 `ONLY_STATUS=1` du parcours e2e (vrai Grist : la table dit « En attente de recopie » page du widget fermée, puis « À jour » et la date de la recopie ;
 une page dite cachée recopie en 70 s ; table retirée avec sa page).
+
+## Colonne renommée, rattachement par plusieurs colonnes, durée de conservation (5.11.0)
+
+**Colonne renommée ou supprimée dans la SOURCE.** Les formules de `Synchro` lisent les colonnes par leur nom. Trois temps :
+
+1. **Gel, sans le widget** (formules). Une table dont une colonne envoyée, ou lue par son filtre, n'existe plus n'envoie plus rien : lot
+   `{"lignes": [], "total": 0, "absentes": [...]}` (`frozenLot`), suivi des clés `gel:<colonnes>` (aucune liste ne part), instantané public tel
+   qu'il était. La marque du lot (`Sync_Etat`) garde en négatif l'heure de la première modification faite pendant l'attente : le lot gelé lit
+   `RecalculLe` de chaque ligne pour être recalculé à cette modification. Le nom revient à la main : la table repart seule.
+2. **Remise d'accord, page d'un propriétaire** (`source/renames.js`, logique dans `logic/renames.js`). L'entrée de l'export garde `refs`
+   (numéro Grist de chaque colonne envoyée ou lue par le filtre, `notedRefs`). `repairRenames()` (à l'affichage de l'écran des exports) et
+   `repairFrozen(exportIds)` (donné à la boucle : `startAutoCatchUp(onDone, { frozen: repairFrozen })`) : une colonne dont le numéro existe
+   encore sous un autre nom **et** reste dans les dépendances de `MajLe` (le témoin : Grist donne le numéro d'une colonne supprimée à la
+   suivante créée) est suivie ; sinon elle est tenue pour supprimée et quitte l'export. Un filtre suit sa colonne ; sa colonne supprimée,
+   rien n'est enregistré seul (la table attend « Modifier »). Aucun renvoi complet : la marque redevient positive au dégel et le rattrapage
+   renvoie ce qui a changé depuis. Grist ne recalcule pas une formule de déclenchement pour un renommage (vérifié, 1.7.23) : `thawMarks`
+   rend positive la marque d'une table dégelée à la main. **Tant qu'une table attend** (`readsMissing`), rien ne sort de la liste que suit
+   `MajLe` (`refreshMajLe` ne fait que l'agrandir) et `refreshOptions` laisse sa description : un hôte qui les appelle avec un schéma
+   et des lignes lus avant la remise d'accord ne défait ni le témoin ni l'export. Après `repairRenames`, relire l'état avant de continuer.
+3. **CIBLE** (`logic/renamed.js`). La description signée des colonnes dit `was` (anciens noms, `WAS_MAX`) : la colonne arrive dans la même
+   colonne d'ici, qui garde son nom (`followSourceRenames`, sans accord à demander même pour une réception qui demande), les versions d'avant
+   se lisent sous le nouveau nom (`columnAliases`, `expandRows`), l'historique de la carte le dit une fois. Une table que la SOURCE a gelée
+   rend `absent` dans son résultat (l'hôte l'affiche, syncPlus : `[data-absent]`, carte « incomplet »).
+
+En Échange, chacun garde le nom de sa colonne. L'export de retour dit `was` quand une colonne d'ici change de nom (`returnRenames`, reconnue
+à son nom chez l'autre, `as`) ; le document qui a renommé accepte encore l'ancien nom dans ce que l'autre lui a envoyé avant de l'apprendre
+(`exchangeColumns(sent, allowed, map, aliases)`, `aliasesFor` de `copyContext`) : sans cela, cette saisie était marquée sans effet et
+perdue (vu dans un vrai Grist). **Limites** : sans témoin (table de résumé, export sans `refs`, onglet d'avant qui a réécrit les dépendances)
+une colonne renommée est tenue pour supprimée ; un type changé avec le renommage est repris par l'export sans avis ; la table d'état ne sait
+rien d'une table gelée à la SOURCE.
+
+**Rattachement par plusieurs colonnes** (`logic/match-key.js`). `match` d'une destination : un nom, ou une liste d'au plus `MATCH_MAX` (3)
+noms (`matchColumns` lit les deux, `matchNote` écrit un nom seul quand il n'y en a qu'un : une note d'avant ne change pas). Une ligne d'ici
+sans clé n'est rattachée que si chaque colonne se lit comme celle de la ligne reçue (`matchKey`), aucune vide ; les doublons dits et
+« Fusionner les doublons » suivent la même règle.
+
+**Durée de conservation** (`logic/clean.js`, `target/forget.js`). `oubli` (jours, entier de 1 à 3 650) dans la note du journal, posé par
+`optionsNote({ oubli })` ; `RETAIN_DAYS` sont les choix de l'écran de syncPlus. `forgetOld`, appelé par le passage de recopie avec les lignes
+qu'il a déjà lues, vide au plus une fois par heure et par journal (`FORGET_MS`) ce que vide `cleanJournal`, pour les versions arrivées avant
+`retainCutoff` (`Sync_Recu`) ; les lignes vidées sont rescellées. L'historique d'une carte ne remonte pas avant cette heure. Sans `oubli` : rien.
+Jamais en Échange (ses valeurs servent à comparer).
+
+Essais : `tests/unit/renames.test.mjs`, `engine-renames.test.mjs`, `engine-thaw.test.mjs`, `match-key.test.mjs`, `engine-match.test.mjs`,
+`engine-clean.test.mjs` ; vrai Grist : `ONLY_RENAME=1` (sens unique, filtre, colonne supprimée, nom remis à la main, puis Échange des deux
+côtés : le gel ne s'essaie que là, le Grist en mémoire ne calcule aucune formule), `ONLY_MATCH=1`, `ONLY_CLEAN=1`.
 
 ## Ce que le moteur écrit dans un document
 

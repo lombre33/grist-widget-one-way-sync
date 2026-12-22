@@ -9,6 +9,7 @@
 import { KEY_COL, isBlank } from './common.js';
 import { sameValue } from './consolidation.js';
 import { destColumns } from './journal.js';
+import { matchColumns, matchLabel } from './match-key.js';
 
 const base = type => String(type || '').split(':')[0];
 const REFS = new Set(['Ref', 'RefList']);
@@ -63,6 +64,7 @@ const SAMPLES = 3;
 // que celle d'une ligne reçue dans la colonne commune (`entry.match`) et prennent ses valeurs ; `overwritten` : valeurs d'ici
 // non vides remplacées ; `filled` : cellules vides remplies ; `untouched` : lignes d'ici sans clé qui ne bougent pas.
 export function adoptionPreview(plan, { copyCols, destRows, match = '' }) {
+  const matchCols = matchColumns(match);
   const cells = plan.attached.map(([row, version]) => {
     const differ = copyCols.filter(([from, to]) => !sameValue(version.row[from], row[to]));
     const [over, fill] = [differ.filter(([, to]) => !isBlank(row[to])), differ.filter(([, to]) => isBlank(row[to]))];
@@ -70,11 +72,11 @@ export function adoptionPreview(plan, { copyCols, destRows, match = '' }) {
   });
   const unkeyed = destRows.filter(r => isBlank(r[KEY_COL])).length;
   return {
-    added: plan.stats.added, attached: cells.length, match,
+    added: plan.stats.added, attached: cells.length, match: matchLabel(matchCols),
     overwritten: cells.reduce((sum, c) => sum + c.over.length, 0), filled: cells.reduce((sum, c) => sum + c.fill.length, 0),
     untouched: Math.max(0, unkeyed - cells.length),
     samples: cells.filter(c => c.over.length).slice(0, SAMPLES).map(({ row, version, over: [[from, to]] }) => ({
-      key: clip(row[match]), col: to, here: clip(row[to]), sent: clip(version.row[from]),
+      key: matchCols.map(col => clip(row[col])).join(' · '), col: to, here: clip(row[to]), sent: clip(version.row[from]),
     })),
   };
 }

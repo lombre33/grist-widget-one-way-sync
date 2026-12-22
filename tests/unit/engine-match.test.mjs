@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { consolidateAll, mergeDuplicates } from '../../js/engine/target/loop.js';
 import { KEY_COL } from '../../js/engine/logic/common.js';
-import { resultOf, wireFiches } from './engine-wire.mjs';
+import { journalNote, resultOf, wireFiches } from './engine-wire.mjs';
 
 async function pair(tag, existing) {
   const { target, made, as, base, deliver } = await wireFiches(tag, {
@@ -73,4 +73,29 @@ test('une valeur répétée à la SOURCE : une ligne reprend celle d\'ici, l\'au
   assert.deepEqual(matching.repeated, { count: 1, rows: 2, samples: [{ value: 'BMC', n: 2 }] });
   assert.equal(matching.duplicates.count, 0, 'les deux lignes ont leur clé : ce n\'est pas un doublon à fusionner');
   assert.equal(await mergeDuplicates(p.made.journal, 'Fiches'), 0);
+});
+
+// Rattachement par plusieurs colonnes, de bout en bout : deux personnes de même nom ne se prennent pas l'une pour l'autre.
+test('deux colonnes de rattachement : même nom, autre ville, la ligne d\'ici n\'est pas reprise', async () => {
+  const { target, made, as, base, deliver } = await wireFiches('match5', {
+    prepare: doc => doc.addTable('Annuaire', [{ id: 'Nom', type: 'Text' }, { id: 'Ville', type: 'Text' }, { id: 'Note', type: 'Text' }],
+      [{ Nom: 'Durand', Ville: 'Paris', Note: 'celui de Paris' }, { Nom: 'Durand', Ville: 'lyon ', Note: 'celui de Lyon' }, { Nom: 'Martin', Ville: '', Note: 'sans ville' }]),
+    plan: tb => ({ tb, dest: 'Annuaire', match: ['Nom', 'Ville'] }),
+    receive: { reserve: false, options: {} },
+  });
+  await deliver(base, [['k1', 100, false, { Nom: 'Durand', Ville: 'Lyon' }], ['k2', 100, false, { Nom: 'Durand', Ville: 'Nice' }], ['k3', 100, false, { Nom: 'Martin', Ville: 'Brest' }]]);
+  as(target);
+  await consolidateAll();
+  assert.deepEqual(rowsOf(target).map(r => r.join('|')).sort(), [
+    'Durand|Lyon|celui de Lyon|k1', 'Durand|Nice||k2', 'Durand|Paris|celui de Paris|', 'Martin|Brest||k3', 'Martin||sans ville|',
+  ], 'seul le Durand de Lyon est rattaché ; la ligne sans ville ne se rattache à rien');
+  assert.deepEqual((await journalNote()).tables[0].match, ['Nom', 'Ville'], 'la note garde la liste');
+  assert.equal(resultOf(made).matching, null);
+  // Une modification suivante arrive sur la ligne rattachée, par sa clé.
+  await deliver(base, [['k1', 200, false, { Nom: 'Durand', Ville: 'Villeurbanne' }]]);
+  as(target);
+  await consolidateAll();
+  assert.equal(target.rows('Annuaire').find(r => r[KEY_COL] === 'k1').Note, 'celui de Lyon');
+  assert.equal(target.rows('Annuaire').find(r => r[KEY_COL] === 'k1').Ville, 'Villeurbanne');
+  assert.equal(target.rows('Annuaire').length, 5);
 });

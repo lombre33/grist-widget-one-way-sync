@@ -2,6 +2,7 @@
 // fonctions pures sur le schéma lu (voir readSchema dans grist.js). Les écritures sont dans
 // target/journals.js.
 import { JOURNAL_PREFIX, KEY_COL, LIST_COL, SIG_KEY, columnNote, isUserTable, noteAction } from './common.js';
+import { RETAIN_DAYS } from './clean.js';
 import { destColumns } from './journal.js';
 import { columnOptions, fillOptions, isChoice, ownsColumn, receivedChoices, replaceOptions, ruleStyle, ruleStyles, sentRules, withRuleStyles } from './options.js';
 import { parseRule, printRule } from './rules.js';
@@ -27,8 +28,10 @@ export const listColumn = (schema, tableId) => (schema.columns(tableId) || []).f
 export const journalNote = (schema, tableId) => columnNote(listColumn(schema, tableId));
 export const journalNoteAction = (schema, tableId, note) => noteAction(listColumn(schema, tableId), note);
 
-// Ce que la note garde des options d'une réception (rien pour une option décochée).
-export const optionsNote = ({ archive, verrou, ask }) => ({ ...(archive ? { archive: true } : {}), ...(verrou ? { verrou: true } : {}), ...(ask ? { ask: true } : {}) });
+// Ce que la note garde des options d'une réception (rien pour une option décochée, ni pour une conservation sans limite).
+export const optionsNote = ({ archive, verrou, ask, oubli }) => ({
+  ...(archive ? { archive: true } : {}), ...(verrou ? { verrou: true } : {}), ...(ask ? { ask: true } : {}), ...(RETAIN_DAYS.includes(oubli) ? { oubli } : {}),
+});
 
 // Journaux d'exports reçus : { journal, note } (note : voir plus haut), dont la note dit d'où ils
 // viennent et où va chaque table.

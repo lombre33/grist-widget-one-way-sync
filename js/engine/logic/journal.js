@@ -6,10 +6,11 @@
 // envoie. Une ligne brute qui ne peut pas venir du webhook de cet export est tout de même effacée
 // sans effet et comptée, et rien de ce qui est lu ne peut servir de nom propre aux objets JavaScript.
 import {
-  APPLIED_COL, BEFORE_COL, BUCKETS, DATA_COL, DELETE_COL, EXPORT_COL, KEY_COL, KEY_PREFIX, KIND, LIST_COL, LIST_PREFIX, LOT_COL, ORDER_COL, RECEIVED_COL,
+  APPLIED_COL, BEFORE_COL, BUCKETS, DATA_COL, DELETE_COL, EXPORT_COL, KEY_COL, KEY_PREFIX, KIND, LINK_PREFIX, LIST_COL, LIST_PREFIX, LOT_COL, ORDER_COL, RECEIVED_COL,
   RECENT_MAX, RESEND_COL, SCHEMA_COL, STATE_COL, TABLE_COL, TYPE_COL, chunk, groupBy, isBlank, isSafeId, isTrue, isUserTable, parseJson,
 } from './common.js';
 import { exportSchema, validColumns } from './codes.js';
+import { columnAliases } from './renamed.js';
 
 const MAX_LINES = 100000; // lignes par lot, au plus (un envoi fait au plus 1 Mo, un instantané public 2 Mo)
 const MAX_BIG = 1000; // clés de lignes trop grosses retenues par table
@@ -61,7 +62,10 @@ function listBuckets(list) {
 // SOURCE annonce avoir pour la table, et l'heure de leur dernier changement (voir tally.js), absent si
 // l'annonce manque ou est illisible. `recent` : [[début de clé, heure]] les dernières modifications que le
 // bilan annonce (les entrées illisibles sont écartées), absent s'il n'y en a pas. Une ligne sans clé, sans bloc de colonnes, ou dont
-// l'heure n'est ni vide ni un nombre, est écartée.
+// l'heure n'est ni vide ni un nombre, est écartée. `absent` : la SOURCE ne fait rien partir de la table tant que ces colonnes, qu'elle
+// envoie ou que son filtre lit, n'existent plus chez elle (voir renames.js) : des identifiants, ABSENT_MAX au plus ; un tel lot n'a pas de ligne.
+const ABSENT_MAX = 20;
+const absentColumns = list => (Array.isArray(list) ? [...new Set(list.filter(id => typeof id === 'string' && isSafeId(id)))].slice(0, ABSENT_MAX) : []);
 const validLine = l => Array.isArray(l) && isKey(l[0]) && (l[1] === null || l[1] === undefined || typeof l[1] === 'number')
   && l[3] !== null && typeof l[3] === 'object' && !Array.isArray(l[3]);
 export function parseLot(text) {
@@ -73,9 +77,10 @@ export function parseLot(text) {
   const announced = lot.bilan;
   const tally = announced && Number.isInteger(announced.n) && announced.n >= 0 && Number.isFinite(announced.t) ? { n: announced.n, t: announced.t } : null;
   const recent = tally ? recentEntries(announced.r) : [];
+  const absent = absentColumns(lot.absentes);
   return {
     lines, total: Number(lot.total) || lines.length, big, ...(rest === null ? {} : { rest }), ...(tally ? { tally } : {}), ...(recent.length ? { recent } : {}),
-    ...(lot.trop === true ? { tooBig: true } : {}),
+    ...(lot.trop === true ? { tooBig: true } : {}), ...(absent.length ? { absent } : {}),
   };
 }
 
@@ -193,7 +198,7 @@ export function planUnpack(journalRows, journalTable, { exportId = null, max = I
   const all = journalRows.filter(r => isRaw(r) && !(exportId && r[TYPE_COL] === KIND.part && r[EXPORT_COL] === exportId)).sort((a, b) => a.id - b.id);
   const added = [];
   const removed = [];
-  const gaps = { missing: new Map(), big: new Map(), arrived: new Map(), resent: new Set(), tally: new Map(), recent: new Map() };
+  const gaps = { missing: new Map(), big: new Map(), arrived: new Map(), resent: new Set(), tally: new Map(), recent: new Map(), absent: new Map() };
   let rejected = 0;
   let ended;
   let seen = 0; // lignes brutes examinées : celles qui attendent un poste à l'heure ne comptent pas dans `max`
@@ -231,7 +236,7 @@ export function planUnpack(journalRows, journalTable, { exportId = null, max = I
   return {
     added, removed, actions: unpackActions(journalTable, added, removed),
     missing: plain(gaps.missing), big: plain(gaps.big), arrived: plain(gaps.arrived), resent: [...gaps.resent], tally: plain(gaps.tally),
-    recent: Object.fromEntries([...gaps.recent].map(([table, byPrefix]) => [table, [...byPrefix]])), rejected, left: all.length - seen,
+    recent: Object.fromEntries([...gaps.recent].map(([table, byPrefix]) => [table, [...byPrefix]])), absent: plain(gaps.absent), rejected, left: all.length - seen,
     ...(ended === undefined ? {} : { ended }),
     ...(late || held.length ? { clock: { late: Math.round(late), held: held.length } } : {}),
   };
@@ -265,6 +270,8 @@ function noteGaps(gaps, table, lot, resent) {
   const add = (map, items) => map.set(table, [...(map.get(table) || []), ...items]);
   if (lot.big.length) add(gaps.big, lot.big);
   add(gaps.arrived, lot.lines.map(l => l.key));
+  // Le dernier lot arrivé dit si la table attend (colonnes absentes à la SOURCE) ou si elle est repartie (liste vide).
+  gaps.absent.set(table, lot.absent || []);
   const was = gaps.tally.get(table);
   if (lot.tally && (!was || lot.tally.t >= was.t)) gaps.tally.set(table, lot.tally);
   // Les dernières modifications de tous les lots arrivés ensemble comptent, la plus récente de chaque ligne.
@@ -301,6 +308,17 @@ export function nextGaps({ missing = {}, big = {}, refused = [] }, unpack) {
   return { missing: kept(nextMissing), big: kept(nextBig) };
 }
 
+// Tables que la SOURCE a mises en attente, d'après un dépliage (`seen` : table -> colonnes absentes chez elle, liste vide quand la
+// table est repartie) : { table: [colonnes] }, les tables refusées ou parties de la note écartées, MAX_TABLES au plus.
+export function nextAbsent(was = {}, seen = {}, tables = []) {
+  const next = new Map(Object.entries(was && typeof was === 'object' && !Array.isArray(was) ? was : {}).filter(([, cols]) => absentColumns(cols).length).map(([table, cols]) => [table, absentColumns(cols)]));
+  for (const [table, cols] of Object.entries(seen)) {
+    if (absentColumns(cols).length) next.set(table, absentColumns(cols));
+    else next.delete(table);
+  }
+  return Object.fromEntries([...next].filter(([table]) => tables.includes(table)).slice(-MAX_TABLES));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Lignes dépliées
 
@@ -335,14 +353,33 @@ export const currentRows = journalRows => [...latestByKey(journalRows).values()]
 // Lignes dépliées du journal, par table d'origine.
 export const rowsByTable = journalRows => groupBy(journalRows.filter(r => !isRaw(r) && !isBlank(r[TABLE_COL])), r => r[TABLE_COL]);
 
+// Sous quel nom lire les versions d'avant le renommage d'une colonne à la SOURCE, par table : d'après la dernière description des
+// colonnes que chaque table a reçue (`was`, voir renamed.js). Vide dans le cas courant : aucune colonne n'a été renommée.
+function tableAliases(journalRows) {
+  const tables = new Set(journalRows.filter(r => !isRaw(r) && String(r[SCHEMA_COL] || '').includes('"was"')).map(r => r[TABLE_COL]));
+  const aliases = new Map();
+  for (const table of tables) {
+    // La description la plus récente de la table fait foi : si elle ne dit plus d'ancien nom, rien n'est relu autrement.
+    const cols = parseJson((latestSchemaRow(journalRows.filter(r => !isRaw(r) && r[TABLE_COL] === table)) || {})[SCHEMA_COL]);
+    const found = validColumns(cols) ? Object.entries(columnAliases(cols)) : [];
+    if (found.length) aliases.set(table, found);
+  }
+  return aliases;
+}
+
 // Lignes avec leurs colonnes envoyées dépliées (bloc JSON). Une liste devient une ChoiceList au
-// format de Grist ; seules les clés qui peuvent être des colonnes sont gardées.
+// format de Grist ; seules les clés qui peuvent être des colonnes sont gardées. Une version d'avant le renommage d'une colonne à
+// la SOURCE se lit aussi sous le nouveau nom (et la clé du lien qu'elle gardait, voir links.js).
 export function expandRows(journalRows) {
+  const aliases = tableAliases(journalRows);
   return journalRows.map((row) => {
     const payload = isBlank(row[DATA_COL]) ? null : parseJson(row[DATA_COL]);
     if (!payload || typeof payload !== 'object') return row;
     const values = Object.fromEntries(Object.entries(payload).filter(([k]) => isSafeId(k))
       .map(([k, v]) => [k, Array.isArray(v) ? ['L', ...v] : v]));
+    for (const [old, id] of aliases.get(row[TABLE_COL]) || []) {
+      for (const [from, to] of [[old, id], [LINK_PREFIX + old, LINK_PREFIX + id]]) if (Object.hasOwn(values, from) && !Object.hasOwn(values, to)) values[to] = values[from];
+    }
     return { ...values, ...row };
   });
 }
@@ -482,11 +519,14 @@ export function planPull({ records, journalRows, journalTable }) {
   const versions = [];
   const lists = [];
   const tooBig = [];
+  const absent = {};
   for (const { fields } of records) {
     const table = fields[TABLE_COL];
     const lot = fields[TYPE_COL] === KIND.full && isSafeId(table) ? parseLot(fields[LOT_COL]) : null;
-    if (lot && lot.tooBig) tooBig.push(table);
-    if (!lot || lot.tooBig) continue;
+    // Table que la SOURCE a mise en attente (colonnes absentes chez elle, voir renames.js) : rien n'est lu, ce qui est ici reste.
+    if (lot && lot.absent) absent[table] = lot.absent;
+    else if (lot && lot.tooBig) tooBig.push(table);
+    if (!lot || lot.tooBig || lot.absent) continue;
     const rows = byTable.get(table) || [];
     versions.push(...changedVersions(table, lot, latestByKey(rows)));
     const list = pulledList(table, lot, rows, fields[SCHEMA_COL] || '');
@@ -496,7 +536,7 @@ export function planPull({ records, journalRows, journalTable }) {
   const actions = chunk(versions).map(part => ['BulkAddRecord', journalTable, part.map(() => null),
     Object.fromEntries(cols.map(col => [col, part.map(v => v[col])]))]);
   for (const l of lists) actions.push(['AddRecord', journalTable, null, l]);
-  return { actions, tooBig: tooBig.sort() };
+  return { actions, tooBig: tooBig.sort(), absent };
 }
 
 function changedVersions(table, lot, latest) {

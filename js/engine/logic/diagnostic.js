@@ -111,6 +111,7 @@ export function journalFacts({ journal, note, signed, results = [], offers = 0, 
     announced: perTable(note.tally, (table, a) => `${table}: ${a.n}`),
     gap: gapFacts(results, t),
     big: perTable(note.big, (table, keys) => `${table}: ${(keys || []).length}`),
+    absent: perTable(note.absent, (table, cols) => `${table}: ${(Array.isArray(cols) ? cols : []).join(' ')}`),
     suspect: suspectFact(note.suspect, t),
     errors: errorFacts(results, journal),
   };
@@ -141,7 +142,7 @@ function journalLines(j, t) {
     t('diag.journal', { journal: j.journal, export: j.export, mode: j.mode }),
     line(t, 'tables', j.tables), line(t, 'refused', j.refused ? String(j.refused) : ''), line(t, 'offers', j.offers ? String(j.offers) : ''),
     t('diag.journal.flags', { signed: t(j.signed ? 'diag.yes' : 'diag.no'), sealed: t(j.sealed ? 'diag.yes' : 'diag.no'), reserve: j.reserve }),
-    line(t, 'ended', j.ended), line(t, 'missing', j.missing), line(t, 'announced', j.announced), line(t, 'gap', j.gap), line(t, 'big', j.big),
+    line(t, 'ended', j.ended), line(t, 'missing', j.missing), line(t, 'announced', j.announced), line(t, 'gap', j.gap), line(t, 'big', j.big), line(t, 'absent', j.absent),
     line(t, 'suspect', j.suspect), line(t, 'journal', j.arrival), line(t, 'errors', j.errors),
   ];
 }

@@ -4,6 +4,8 @@
 // (`autoCols`, décoché d'emblée, jamais en Échange) : le choix de la personne, pas un réglage par défaut.
 // `known` (note SOURCE, entrée de l'export) : { <table>: [identifiants des colonnes envoyables à ce moment-là] }.
 import { exportableColumns } from './exports.js';
+import { refKey } from './links.js';
+import { renamedKnown } from './renames.js';
 import { noteSent } from './descriptions.js';
 import { formulasOffered } from './column-formulas.js';
 import { layoutSent } from './layout.js';
@@ -14,11 +16,13 @@ export const knownColumns = (schema, tables) => Object.fromEntries(tables.filter
 
 // Colonnes envoyables d'une table de l'export, ni envoyées ni connues : [{ table, columns: [{ id, type }] }]. Sans `known` (export d'avant
 // ce suivi) ou pour une table qu'il ne cite pas, rien n'est dit : la référence se pose d'abord (voir engine/source/new-columns.js).
-export function newColumns(schema, tables, known) {
+// `refs` (numéros Grist des colonnes connues, voir renames.js) : une colonne connue que la personne a renommée reste connue, elle n'est
+// pas « nouvelle » (un export qui envoie seul les colonnes nouvelles enverrait sinon une colonne qu'elle avait choisi de garder).
+export function newColumns(schema, tables, known, refs = {}) {
   if (!known) return [];
   return tables.filter(tb => schema.has(tb.table) && Array.isArray(known[tb.table])).flatMap(({ table, columns }) => {
     const sent = new Set(columns.map(c => c.id));
-    const old = new Set(known[table]);
+    const old = new Set([...known[table], ...renamedKnown(schema, table, refs)]);
     const fresh = exportableColumns(schema.columns(table)).filter(c => !sent.has(c.id) && !old.has(c.id));
     return fresh.length ? [{ table, columns: fresh.map(c => ({ id: c.id, type: c.source || c.type })) }] : [];
   });
@@ -29,7 +33,9 @@ export function newColumns(schema, tables, known) {
 export function exportFlags(tables) {
   const columns = tables.flatMap(tb => tb.columns);
   const sent = noteSent(columns);
-  return { links: columns.some(c => c.link), style: columns.some(c => c.fmt), notes: sent.notes, tableNote: sent.table, layout: layoutSent(columns), formulas: formulasOffered(columns) };
+  // Les liens gardés, colonne par colonne (`true` ne garderait que les Références simples : une Liste de références perdrait le sien).
+  const links = new Set(tables.flatMap(tb => tb.columns.filter(c => c.link).map(c => refKey(tb.table, c.id))));
+  return { links, style: columns.some(c => c.fmt), notes: sent.notes, tableNote: sent.table, layout: layoutSent(columns), formulas: formulasOffered(columns) };
 }
 
 // Le choix de colonnes qui enregistre l'export avec `additions` ([{ table, columns: [identifiants] }]) en plus : ses tables, ses colonnes,

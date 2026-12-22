@@ -1,6 +1,6 @@
 // SOURCE : renvois de lignes et de listes des clés, ménagés pour l'instance (un renvoi à la fois par
 // document, un budget d'octets par fenêtre de temps).
-import { EXPORT_COL, KIND, LIST_COL, MISSING_COL, ORDER_COL, RESEND_ALL, RESEND_COL, TABLE_COL, TRACK_COL, TYPE_COL, parseJson } from './common.js';
+import { EXPORT_COL, KIND, LIST_COL, LOT_COL, MISSING_COL, ORDER_COL, RESEND_ALL, RESEND_COL, TABLE_COL, TRACK_COL, TYPE_COL, parseJson } from './common.js';
 import { swapExports } from './exports.js';
 
 export const RESEND_CHUNK = 200; // lignes par tranche de renvoi
@@ -44,8 +44,22 @@ export const listOverdue = (row) => {
 // (la demande est restée dans la ligne 'cles'), ou trop de clés parties d'un coup (suivi).
 export const listDue = r => (r[TYPE_COL] === KIND.keys && Boolean(r[RESEND_COL])) || listOverdue(r);
 
-// Lot d'une table dont des lignes ne sont pas parties (lot coupé, voir Sync_Etat).
+// Lot d'une table dont des lignes ne sont pas parties (lot coupé, voir Sync_Etat). Une marque négative est celle d'une table
+// gelée (une colonne lue manque) : elle attend le dégel, le rattrapage n'y touche pas (voir stateFormula).
 export const lotLate = r => r[TYPE_COL] === KIND.lot && r[MISSING_COL] > 0;
+
+// Le texte d'un lot gelé : une colonne envoyée ou lue par le filtre n'existe plus, rien ne part de la table (voir lotHeadLines).
+// Le début du texte est celui que la formule écrit : aucune valeur de table ne peut l'imiter (un lot ordinaire a ses lignes là).
+const FROZEN_HEAD = '{"lignes": [], "total": 0, "absentes": [';
+export const frozenLot = text => String(text || '').startsWith(FROZEN_HEAD);
+
+// Marque d'un renvoi depuis `since` pour le lot `lot` : la plus ancienne de celle qu'il porte et de `since` ; négative pour un
+// lot gelé, qui ne repartira qu'au dégel.
+export function resendMark(lot, since) {
+  const held = Math.abs(Number(lot[MISSING_COL]) || 0);
+  const start = held > 0 ? Math.min(held, since) : since;
+  return frozenLot(lot[LOT_COL]) ? -start : start;
+}
 
 // Ce que le rattrapage SOURCE doit renvoyer : les lots coupés (`late`), et les listes des clés dues
 // (`lists`), sauf celles d'une table dont le lot est coupé (son renvoi porte la liste) ou d'un

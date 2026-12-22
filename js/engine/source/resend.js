@@ -6,8 +6,8 @@ import { hookStatus, swapExports, tooLarge } from '../logic/exports.js';
 import { ownsSync } from '../logic/strays.js';
 import { parseList, parseLot } from '../logic/journal.js';
 import {
-  RESEND_CHUNK, addProg, addSpent, announceRest, budgetWait, chargeBusy, chunkCount, chunkMark, dueRows, eligibleRows, listRequest, lotCut, nextChunkSize, parseCharge,
-  resendValue, rowsSince, startProg, trackState, trackedCounts,
+  RESEND_CHUNK, addProg, addSpent, announceRest, budgetWait, chargeBusy, chunkCount, chunkMark, dueRows, eligibleRows, frozenLot, listRequest, lotCut, nextChunkSize, parseCharge,
+  resendMark, resendValue, rowsSince, startProg, trackState, trackedCounts,
 } from '../logic/resend.js';
 import { exportFlow } from '../logic/health.js';
 import { rowDrops } from '../logic/notes.js';
@@ -70,7 +70,6 @@ export async function markServedToResend() {
 // donné, reçoit l'avancement à chaque tranche (l'état d'envoi, voir exportFlow ; null pour l'effacer) : le
 // moteur ne dessine rien. Un renvoi est noté dans l'historique de l'export (`kind` : 'resend', ou 'catchup'
 // pour le rattrapage automatique).
-const startOf = (lot, since) => (lot[MISSING_COL] > 0 ? Math.min(lot[MISSING_COL], since) : since);
 const lotsOf = async (exportId, tables) => (await syncRows()).filter(r => r[EXPORT_COL] === exportId && tables.includes(r[TABLE_COL]) && r[TYPE_COL] === KIND.lot);
 
 export function resendTables(exportId, tables, progress, since = RESEND_ALL) {
@@ -79,7 +78,7 @@ export function resendTables(exportId, tables, progress, since = RESEND_ALL) {
       return await withCharge(() => resendLocked(exportId, tables, progress, since), progress);
     } catch (e) {
       if (e.message !== 'resendBusy') throw e;
-      for (const lot of await lotsOf(exportId, tables)) await writeSync([lot.id], { [MISSING_COL]: startOf(lot, since) });
+      for (const lot of await lotsOf(exportId, tables)) await writeSync([lot.id], { [MISSING_COL]: resendMark(lot, since) });
       return null;
     }
   });
@@ -122,8 +121,10 @@ async function markLots(exportId, tables, since) {
   const plans = [];
   for (const lot of await lotsOf(exportId, tables)) {
     if (!schema.has(lot[TABLE_COL])) continue;
-    const start = startOf(lot, since);
+    const start = resendMark(lot, since);
     await writeSync([lot.id], { [MISSING_COL]: start });
+    // Table gelée (une colonne lue manque, voir formulas.js) : rien n'en partirait. Sa marque, négative, attend le dégel.
+    if (start < 0) continue;
     const tableRows = await fetchRows(lot[TABLE_COL]);
     const rows = rowsSince(tableRows, start);
     // Lignes qui peuvent partir : celles du suivi (clé présente, filtre appliqué) pour toute la table.
@@ -210,7 +211,35 @@ async function sendList(exportId, table, hookIds) {
 //    pour après la reprise. File bloquée par un autre échec (lien de réception mort) : rien ne part
 //    tant que la carte le signale, renvoyer ne ferait qu'attendre.
 //  - Pièces jointes : les fichiers que les destinataires n'ont pas encore partent (voir files.js).
+//  - Table gelée (une colonne envoyée ou lue par son filtre n'existe plus : son lot porte une marque négative, voir
+//    stateFormula) : `frozen`, donné à startAutoCatchUp (repairFrozen de source/renames.js, que ce fichier ne peut pas importer :
+//    il enregistre un export, donc importe ce fichier), reçoit les exports concernés, une fois par FROZEN_MS tant que rien
+//    ne change, et rend vrai s'il en a remis un d'accord. Sans lui, la table attend l'onglet Envoyer.
 // `onDone` est appelé quand quelque chose est parti.
+const FROZEN_MS = 60000;
+// Table dégelée dont la marque est restée négative : le nom de la colonne est revenu à la main, et Grist ne recalcule pas une
+// formule de déclenchement pour un renommage (vérifié). La marque redevient positive ici : ce qui a changé pendant l'attente
+// repart au passage suivant. Les lots sont lus pour cela (de grosses cellules) : au plus une fois par FROZEN_MS.
+let thawedAt = 0;
+async function thawMarks() {
+  if (Date.now() - thawedAt < FROZEN_MS) return 0;
+  thawedAt = Date.now();
+  const stuck = (await syncRows()).filter(r => r[TYPE_COL] === KIND.lot && r[MISSING_COL] < 0 && !frozenLot(r[LOT_COL]));
+  for (const lot of stuck) await writeSync([lot.id], { [MISSING_COL]: -lot[MISSING_COL] });
+  return stuck.length;
+}
+let frozenHandler = null;
+let frozenIds = []; // exports dont une table attend, vus au dernier passage
+let frozenSeen = ''; // ceux du dernier appel de `frozen`
+let frozenAt = 0;
+async function repairFrozenLots() {
+  const seen = frozenIds.join(',');
+  if (!frozenHandler || !seen || (seen === frozenSeen && Date.now() - frozenAt < FROZEN_MS)) return false;
+  frozenSeen = seen;
+  frozenAt = Date.now();
+  return Boolean(await frozenHandler(frozenIds));
+}
+
 let catching = false;
 let notOwner = false;
 let repairedAt = 0;
@@ -228,7 +257,11 @@ export async function catchUp(onDone = () => {}) {
   lastPass.at = caughtAt;
   try {
     const sent = await withLock('gristsync-resend', catchUpLocked);
-    if (sent || shrunk) {
+    // Hors du verrou : remettre un export d'accord peut renvoyer une table (voir resendTables).
+    const repaired = await repairFrozenLots();
+    // Un export remis d'accord dégèle sa table : sa marque est relue dès le passage suivant (voir thawMarks).
+    if (repaired) thawedAt = 0;
+    if (sent || shrunk || repaired) {
       shrunk = false;
       await onDone();
     }
@@ -244,7 +277,8 @@ export async function catchUp(onDone = () => {}) {
   }
 }
 
-export function startAutoCatchUp(onDone) {
+export function startAutoCatchUp(onDone, { frozen = null } = {}) {
+  frozenHandler = frozen;
   prefs.write('browser', browser());
   // Page fermée en plein renvoi : elle rend la main si Grist reçoit encore son écriture (sinon une
   // autre page de ce navigateur la reprend aussitôt, une autre personne après LEASE_S secondes).
@@ -260,8 +294,12 @@ async function catchUpLocked() {
   let rows = await lightRows();
   if (!rows) {
     lastPass.why = 'nosync';
+    frozenIds = [];
     return 0;
   }
+  const held = r => r[TYPE_COL] === KIND.lot && r[MISSING_COL] < 0;
+  if (rows.some(held) && await thawMarks()) rows = (await lightRows()) || rows;
+  frozenIds = [...new Set(rows.filter(held).map(r => r[EXPORT_COL]))].sort();
   let { hooks, conditions, of: recipients } = await readHooks();
   // Un lien de réception mort bloque la file de tout le document : le widget met ce destinataire en pause.
   if (await pauseDeadLinks(hooks, conditions)) ({ hooks, conditions, of: recipients } = await readHooks());

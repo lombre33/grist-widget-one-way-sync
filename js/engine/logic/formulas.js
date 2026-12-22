@@ -86,6 +86,24 @@ const filterLines = () => [
   '  if "conds" not in spec: return txt(g(r, spec)) == spec["value"]',
   '  oks = [ok(r, c) for c in spec["conds"]]',
   '  return any(oks) if spec.get("mode") == "any" else all(oks)',
+  // Colonne lue par son nom qui n'existe plus (renommée ou supprimée) : Grist le dit par une AttributeError « has no column »
+  // (une cellule en erreur lève autre chose, vérifié). `absent` rend celles de `cs` qui manquent, lues sur la première ligne
+  // (une table vide n'a rien à fausser) ; pour une Référence, la colonne qu'elle affichait dans la table visée compte aussi.
+  // `gel` : celles du filtre. Tant qu'il en manque une, le filtre ne veut plus rien dire (il garderait tout, ou rien) : rien ne
+  // part de la table, ni lignes ni listes de clés, jusqu'à ce que la page d'un propriétaire ait remis l'export d'accord
+  // (voir renames.js).
+  'def lacks(r, c):',
+  '  try:',
+  '    x = getattr(r, c["id"])',
+  '    w = c.get("visible") or ""',
+  '    if w and (c.get("source") or "").startswith("Ref"): getattr(x, w)',
+  '  except Exception as e:',
+  '    return type(e) is AttributeError and "no column" in str(e)',
+  '  return False',
+  'def absent(cs):',
+  '  r = next(iter(src.all), None)',
+  '  return sorted(set(c["id"] for c in cs if isinstance(c, dict) and c.get("id") and r is not None and lacks(r, c)))',
+  'gel = absent([] if not spec else spec["conds"] if "conds" in spec else [spec])',
 ];
 
 // Lecture d'une valeur (`g`) et filtre de lignes de la table dans l'export (`keep`), communs aux
@@ -181,6 +199,8 @@ function keysFormula(pick) {
     `if $${TYPE_COL} == "${KIND.keys}" and ${SYNC_TABLE}.lookupOne(${EXPORT_COL}=$${EXPORT_COL}, ${TYPE_COL}="${KIND.swap}").id: return ""`,
     pick, 'if src is None: return ""', ...readLines(),
     `if $${TYPE_COL} == "${KIND.track}":`,
+    // Filtre qui a perdu une colonne : pas de compte (ni bilan, ni estimation), le suivi dit pourquoi.
+    '  if gel: return "gel:" + ",".join(gel)',
     '  import zlib',
     `  sums = [zlib.crc32(str(r.${KEY_COL}).encode()) for r in src.all if r.${KEY_COL} and keep(r)]`,
     '  return "%d:%08x" % (len(sums), sum(sums) & 0xffffffff)',
@@ -190,7 +210,7 @@ function keysFormula(pick) {
     'out = {"t": state["t"], "seaux": state["seaux"]} if state.get("seaux") else {}',
     `ask = json.loads($${RESEND_COL}) if ($${RESEND_COL} or "").startswith("{") else None`,
     // Le morceau porte l'heure du suivi : les clés n'ont pas changé depuis (sinon le suivi aussi).
-    'if ask and state.get("t"):',
+    'if ask and state.get("t") and not gel:',
     `  have = sorted(set(str(r.${KEY_COL}) for r in src.all if r.${KEY_COL} and keep(r)))`,
     '  i = bisect.bisect_right(have, str(ask.get("apres") or ""))',
     `  out["liste"] = {"marque": ask.get("marque"), "n": ask.get("n"), "t": state["t"], "cles": have[i:i + ${PART_KEYS}], "fin": i + ${PART_KEYS} >= len(have)}`,
@@ -239,6 +259,19 @@ const lotHeadLines = pick => [
   'again = set(int(i) for i in asked[-1].split(",") if i.strip().isdigit())',
   // Un renvoi en tranches annonce combien de lignes partiront encore après celle-ci (`marque:reste:numéros`).
   'rest = int(asked[1]) if len(asked) == 3 and asked[1].isdigit() else None',
+  // Une colonne envoyée ou lue par le filtre n'existe plus : rien ne part (elle partirait vide, ou le filtre serait faux), et
+  // le lot dit lesquelles (`absentes`) : la CIBLE l'affiche. L'instantané public reste tel qu'il était lu (`trop` : la CIBLE
+  // ne touche à rien), la liste des fichiers est vide. Le lot gelé lit encore l'heure de chaque ligne, sans rien en faire : la
+  // première modification faite pendant l'attente le recalcule donc (même texte, rien ne part), et sa marque en garde l'heure
+  // (voir stateFormula). Sans cette lecture, il ne dépendrait que de la première ligne : vérifié, une cellule modifiée ailleurs
+  // pendant l'attente ne repartait pas au dégel.
+  'gone = sorted(set(gel + absent(cols)))',
+  'if gone:',
+  `  if $${TYPE_COL} == "${KIND.files}": return "{}"`,
+  '  hold = {"lignes": [], "total": 0, "absentes": gone}',
+  `  if $${TYPE_COL} == "${KIND.full}": hold["trop"] = True`,
+  `  else: [getattr(r, "${RECALC_COL}", None) for r in src.all]`,
+  '  return json.dumps(hold, ensure_ascii=False)',
   `if $${TYPE_COL} != "${KIND.lot}": rows = [r for r in src.all if r.${KEY_COL} and keep(r)]`,
 ];
 
@@ -402,10 +435,22 @@ function stateFormula(pick) {
     `  return json.dumps([e for e in old if e[0] > now - ${SWAP_KEEP_S}] + [[now, wrote]])`,
     `if $${TYPE_COL} == "${KIND.lot}":`,
     `  lot = json.loads($${LOT_COL} or "{}")`,
+    // Lot gelé (une colonne lue manque, voir lotHeadLines) : la marque garde, en négatif, l'heure de la première modification
+    // faite pendant l'attente (Grist ne recalcule pas une formule de déclenchement pour un renommage : c'est la modification
+    // qui la calcule). Le rattrapage ne renvoie que pour une marque positive : au dégel elle le redevient, et ce qui a changé
+    // entre-temps repart.
+    '  held = isinstance(value, (int, float)) and value < 0',
+    // L'heure par time.time() : une formule qui appelle NOW() est recalculée par Grist toutes les heures (voir RECALC_SPEC).
+    '  if lot.get("absentes"):',
+    '    import time',
+    `    return value if held else -(value or time.time() - ${WINDOW_S})`,
+    '  if held: value = -value',
     '  if lot.get("depuis") and not lot.get("renvoi"):',
     '    return min(value, lot["depuis"]) if value else lot["depuis"]',
     '  return value',
     `if $${TYPE_COL} != "${KIND.track}": return value`, pick, 'if src is None: return value', ...readLines(),
+    // Filtre qui a perdu une colonne : le suivi reste celui d'avant (aucune liste de clés ne part), il reprend d'où il en était.
+    'if gel: return value',
     'import zlib',
     'old = json.loads(value) if isinstance(value, str) and value.startswith("{") else {}',
     'top = old.get("top", 0)',
@@ -496,11 +541,14 @@ export const deleteColumnAction = (tableId, cols) =>
 // les colonnes envoyées par les exports (`colIds`), leurs colonnes d'affichage (texte d'une
 // Référence) et Supprime. Une valeur qui change à cause d'une autre table (ville renommée, formule)
 // la fait donc changer aussi (vérifié). Rend l'action qui la met à jour, ou null.
-export function majleAction(cols, colIds) {
+// `keep` : un export lit dans cette table une colonne qui n'existe plus, elle attend d'être remise d'accord (voir renames.js). La
+// liste est alors le témoin d'un renommage (Grist y garde le numéro d'une colonne renommée) : elle peut grandir, rien n'en sort.
+export function majleAction(cols, colIds, { keep = false } = {}) {
   const majle = cols.find(c => c.colId === ORDER_COL);
   if (!majle) return null;
   const sent = cols.filter(c => colIds.includes(c.colId) || c.colId === DELETE_COL);
-  const refs = [...new Set(sent.flatMap(c => [c.id, c.displayCol]).filter(Boolean))].sort((a, b) => a - b);
+  const kept = keep && Array.isArray(majle.recalcDeps) ? majle.recalcDeps.filter(Number.isInteger) : [];
+  const refs = [...new Set([...sent.flatMap(c => [c.id, c.displayCol]), ...kept].filter(Boolean))].sort((a, b) => a - b);
   const deps = ['L', ...refs];
   const same = majle.recalcWhen === 0 && JSON.stringify(majle.recalcDeps || null) === JSON.stringify(deps);
   return same || !refs.length ? null : ['UpdateRecord', '_grist_Tables_column', majle.id, { recalcWhen: 0, recalcDeps: deps }];
