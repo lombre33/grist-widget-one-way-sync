@@ -211,16 +211,20 @@ export function isUnsigned(row) {
 }
 
 // Lignes brutes de l'export `exportId` (celles d'un autre export sont laissées au contrôle du
-// dépliage) : { bad (mal signées), bare (listes vides), signed (nombre de lignes signées avec cette clé), tolerated
+// dépliage) : { bad (mal signées), bare (listes vides), signed (nombre de lignes signées avec cette clé), sure (leurs
+// numéros : ce qu'elles disent, et l'heure d'arrivée que Grist leur a donnée, viennent bien de la SOURCE), tolerated
 // (nombre de lignes sans signature acceptées) }. `grace` : un partage en cours de renforcement accepte, pour un
 // temps, les envois sans aucune signature (voir reinforce.js) ; une signature fausse reste rejetée.
 export async function checkSigned(rows, key, exportId, { grace = false } = {}) {
-  const out = { bad: new Set(), bare: new Set(), signed: 0, tolerated: 0 };
+  const out = { bad: new Set(), bare: new Set(), sure: new Set(), signed: 0, tolerated: 0 };
   for (const row of rows) {
     if (row[EXPORT_COL] !== exportId) continue;
     const verdict = await signature(row, key);
     if (verdict === 'ok') {
-      if (SIGNED[row[TYPE_COL]]) out.signed++;
+      if (SIGNED[row[TYPE_COL]]) {
+        out.signed++;
+        out.sure.add(row.id);
+      }
     } else if (verdict === 'bad' && grace && isUnsigned(row)) {
       out.tolerated++;
     } else {

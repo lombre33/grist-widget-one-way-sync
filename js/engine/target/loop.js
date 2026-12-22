@@ -8,7 +8,7 @@ import {
 } from '../logic/common.js';
 import { exportTables, returnExportTables } from '../logic/exports.js';
 import {
-  awaitingPartner, currentRows, destColumns, expandRows, hasSchema, isRaw, nextGaps, planPull, planPurge, planUnpack, rowsByTable, sentColumns, touchedTables, unpackActions,
+  awaitingPartner, clockNotice, currentRows, destColumns, expandRows, hasSchema, isRaw, nextGaps, planPull, planPurge, planUnpack, rowsByTable, sentColumns, touchedTables, unpackActions,
 } from '../logic/journal.js';
 import { copyColumns, destRefs, droppedColumns, exchangeRules, followRenames, keepTimes, manualEdits, planConsolidation, receivedColumns, refusedGaps, restoreActions, rowNumbers, writtenKeys, changedMeanwhile, unchangedGuard } from '../logic/consolidation.js';
 import { WINDOW_S } from '../logic/formulas.js';
@@ -262,7 +262,8 @@ async function trusted(journal, note, rows, seal) {
 // dans le journal ce qui manque encore, les arrivées suspectes (lignes rejetées ou au sceau faux,
 // flot anormal) et la fin de l'envoi annoncée par la SOURCE (`ended`, heure ; effacée si des
 // données arrivent ensuite). Avec la clé de signature, les lignes mal signées sont rejetées. Rend
-// la note à jour, les lignes du journal, et s'il reste des lignes reçues pour le passage suivant.
+// la note à jour, les lignes du journal, s'il reste des lignes reçues pour le passage suivant, et ce que
+// l'horloge de ce poste a fait attendre (`clock`, voir planUnpack : jamais noté dans le journal, c'est l'affaire du poste).
 async function unpack(journal, { key, seal, note: known }) {
   let note = known;
   let rows = await fetchRows(journal);
@@ -270,9 +271,9 @@ async function unpack(journal, { key, seal, note: known }) {
   const flood = flooded(journal, raw);
   // Un partage en cours de renforcement accepte, 7 jours au plus, l'ancien envoi sans signature ; la première
   // livraison signée avec la nouvelle clé finit le renforcement (voir reinforce.js).
-  const { bad, bare, signed } = key && raw.length ? await checkSigned(raw, key, note.export, { grace: graceOpen(note, nowS()) }) : {};
+  const { bad, bare, sure, signed } = key && raw.length ? await checkSigned(raw, key, note.export, { grace: graceOpen(note, nowS()) }) : {};
   if (signed && ['pending', 'expired'].includes(renfState(note, nowS()))) note = await updateJournalNote(journal, n => finishRenf(n, nowS()));
-  const plan = planUnpack(rows, journal, { exportId: note.mode === 'public' ? null : note.export, max: RAW_BATCH, now: nowS(), bad, bare });
+  const plan = planUnpack(rows, journal, { exportId: note.mode === 'public' ? null : note.export, max: RAW_BATCH, now: nowS(), bad, bare, sure });
   if (plan.actions.length) {
     lastArrival = Date.now();
     await apply(seal ? unpackActions(journal, await sealRows(plan.added, note.export, seal), plan.removed) : plan.actions);
@@ -281,8 +282,10 @@ async function unpack(journal, { key, seal, note: known }) {
   const checked = await trusted(journal, note, rows, seal);
   rows = checked.rows;
   if (checked.forged.length) await apply(chunk(checked.forged).map(ids => ['BulkRemoveRecord', journal, ids]));
-  if (!plan.actions.length && !checked.forged.length) return { note, rows, left: 0 };
-  return { note: await noteArrivals(journal, note, { plan, forged: checked.forged.length, flood, rows }), rows, left: plan.left };
+  // Des lignes brutes lues sans que l'horloge de ce poste ait rien retenu : elle est à l'heure (voir clockNotice).
+  const clock = plan.clock || (plan.removed.length ? { late: 0, held: 0 } : undefined);
+  if (!plan.actions.length && !checked.forged.length) return { note, rows, left: 0, clock };
+  return { note: await noteArrivals(journal, note, { plan, forged: checked.forged.length, flood, rows }), rows, left: plan.left, clock };
 }
 
 // Ce que le dépliage note dans le journal (voir unpack) ; rend la note à jour.
@@ -754,7 +757,8 @@ async function consolidate(schema, { journal, note: noteBefore }, owner) {
   const afterGroups = rowsByTable(expandRows(after));
   return {
     rows: after.length, note, tables: tables.map(tb => tableResult(tb, afterGroups, Math.max(state.lastVisit || 0, note.histo || 0))),
-    tally: tallyReport(journal, note, rowsByTable(after), unpacked.left > 0),
+    tally: tallyReport(journal, note, rowsByTable(after), unpacked.left > 0 || Boolean(unpacked.clock?.held)),
+    clock: unpacked.clock,
   };
 }
 
@@ -763,11 +767,21 @@ async function consolidate(schema, { journal, note: noteBefore }, owner) {
 
 const summary = s => (s.added || s.updated || s.removed ? t('recv.result', s) : t('recv.result.none'));
 
+// Horloge de ce poste, vue par les passages d'un journal (voir clockNotice) ; en mémoire de la page seulement.
+const clocks = new Map();
+function clockReport(journal, seen, at) {
+  const next = clockNotice(clocks.get(journal), seen, at);
+  if (next) clocks.set(journal, next);
+  else clocks.delete(journal);
+  return next ? { late: next.late, held: next.held } : undefined;
+}
+
 // Résultat d'un passage noté pour l'onglet ; rend vrai si la carte change.
 function notePass(journal, pass, before, offersBefore, at) {
   // Ce que la carte montre du journal : lignes manquantes, trop grosses, arrivées suspectes, fin.
-  const gaps = JSON.stringify([pass.note.missing, pass.note.big, pass.note.suspect, pass.note.ended, pass.tally]);
-  state.results.set(journal, { at, rows: pass.rows, gaps, tally: pass.tally });
+  const clock = clockReport(journal, pass.clock, at);
+  const gaps = JSON.stringify([pass.note.missing, pass.note.big, pass.note.suspect, pass.note.ended, pass.tally, clock]);
+  state.results.set(journal, { at, rows: pass.rows, gaps, tally: pass.tally, clock });
   const tablesChanged = pass.tables.map(tb => noteTable(journal, tb, at)).some(Boolean);
   return tablesChanged || !before || Boolean(before.error) || !before.rows !== !pass.rows || before.gaps !== gaps
     || offersBefore !== JSON.stringify(state.offers.get(journal) || []);

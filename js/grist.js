@@ -61,7 +61,7 @@ export async function docIdentity() {
 // Le nom du document, lui, n'est pas lisible : l'API REST refuse au jeton la fiche du document.
 export const isReadOnly = () => new URLSearchParams(location.search).get('readonly') === 'true';
 
-// Une seule exécution à la fois de `fn` sous ce nom, tous onglets du navigateur confondus.
+// Une seule exécution à la fois de `fn` sous ce nom, tous onglets du navigateur confondus (le moteur met le document dans le nom).
 export const withLock = (name, fn) => (navigator.locks ? navigator.locks.request(name, fn) : fn());
 
 // ---------------------------------------------------------------------------------------------

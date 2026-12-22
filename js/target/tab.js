@@ -31,7 +31,7 @@ import { receiveWizard } from './wizard.js';
 import { reinforceKind, reinforceNotes } from './reinforce.js';
 import { structureNotes } from './structure.js';
 import { sourceLine } from './source-line.js';
-import { cancelButton, confirmDialog, copyField, el, errorText, icon, message, noteError, notice, openModal, pickField, pill, redraw, reloading, run, smallButton } from '../ui.js';
+import { cancelButton, confirmDialog, copyField, durationText, el, errorText, icon, message, noteError, notice, openModal, pickField, pill, redraw, reloading, run, smallButton } from '../ui.js';
 import { roleGuide } from '../guide.js';
 import { LANG, dateText, t, timeText } from '../i18n.js';
 
@@ -203,7 +203,8 @@ function cardStatus(group) {
   if ((state.results.get(journal) || {}).error || tables.some(r => r.error)) return ['error', 'err'];
   // Changements d'un Échange à valider, colonnes ou table déjà remplie qui attendent l'accord de la personne (voir structure.js).
   if (tables.some(r => r.pendingCount || (r.structure && (r.structure.adoption || r.structure.held.length)))) return ['review', 'pending'];
-  const incomplete = Object.keys({ ...note.missing, ...note.big, ...(state.results.get(journal) || {}).tally }).length || tables.some(r => r.files && (r.files.waiting || r.files.held));
+  const pass = state.results.get(journal) || {};
+  const incomplete = Object.keys({ ...note.missing, ...note.big, ...pass.tally }).length || pass.clock?.held || tables.some(r => r.files && (r.files.waiting || r.files.held));
   if (incomplete) return ['incomplete', 'pending'];
   // Les données sont à jour, mais le widget n'est sur la page d'aucune table reçue : il s'arrête dès qu'on les ouvre (voir widgetNotice).
   return widgetCandidates(group).length ? ['widget', 'pending'] : ['ok', 'ok'];
@@ -292,10 +293,19 @@ async function restyleReception(group) {
   await renderTarget();
 }
 
+// L'horloge de ce poste retarde (vu par le dépliage, voir clockNotice) : ce qui arrive est recopié quand la signature le
+// permet, sinon attend dans le journal, sans rien perdre. L'avis ne parle que de ce poste : il n'est pas dans le journal.
+function clockNote(clock) {
+  if (!clock) return null;
+  const vars = { lag: durationText(clock.late), n: clock.held };
+  return message('warn', t(clock.held ? 'recv.clock.held' : 'recv.clock.late', vars));
+}
+
 // Les lignes qui n'arrivent pas : manquantes (envoi en morceaux), annoncées mais pas reçues ou modifiées sans que la modification soit arrivée, trop grosses, instantané trop gros.
 function gapNotes(group) {
   const { note } = group;
   return [
+    clockNote((state.results.get(group.journal) || {}).clock),
     Object.entries(note.missing || {}).map(([table, n]) => message('warn', t('recv.missing', { table, n }))),
     Object.entries((state.results.get(group.journal) || {}).tally || {}).map(([table, g]) => message('warn', t(g.late ? 'recv.late' : 'recv.tally', { table, ...g, min: TALLY_GRACE_S / 60 }))),
     Object.entries(note.big || {}).map(([table, keys]) => message('warn', t('recv.big', { table, n: keys.length }))),

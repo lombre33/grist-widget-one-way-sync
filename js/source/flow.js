@@ -1,17 +1,10 @@
 // SOURCE : ce que l'onglet Envoyer dit d'un envoi. Où il en est (lignes, lots, temps restant), ce
 // qu'il attend (budget, autre page, rattrapage), pourquoi il ne bouge pas (destinataire en erreur,
 // tout en pause), et ce qu'un envoi va coûter avant de le lancer.
-import { LONG_SECONDS, durationParts, sizeParts } from '../engine/logic/estimate.js';
+import { LONG_SECONDS, sizeParts } from '../engine/logic/estimate.js';
 import { BUDGET_WINDOW, RESEND_BUDGET } from '../engine/logic/resend.js';
-import { el, openModal } from '../ui.js';
+import { durationText, el, openModal } from '../ui.js';
 import { t, timeText } from '../i18n.js';
-
-function durationText(seconds) {
-  const { h, min } = durationParts(seconds);
-  if (!h && !min) return t('common.dur.under');
-  if (!h) return t('common.dur.min', { n: min });
-  return min ? t('common.dur.hm', { h, m: min }) : t('common.dur.h', { h });
-}
 
 function sizeText(bytes) {
   const { n, unit } = sizeParts(bytes);

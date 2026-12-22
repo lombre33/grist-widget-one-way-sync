@@ -209,6 +209,7 @@ function diagnosticBlock() {
 }
 
 async function start() {
+  document.getElementById('boot')?.remove(); // le texte de secours d'index.html : ce module tourne, il n'a plus lieu d'être
   installSafetyNet();
   startEngine({ port: syncPort, version: VERSION }); // le moteur parle à Grist par ce port (js/sync-port.js), noms de tables d'avant
   applyTheme();

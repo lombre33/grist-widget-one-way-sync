@@ -25,6 +25,14 @@
   <img id="brand-logo" src="img/grist-factory-logo.jpg" alt="Grist Factory" width="20" height="20">
 </header>
 <div id="offer"></div>
-<main id="main"></main>
+<main id="main">
+  <!-- Secours, sans script : ce texte ne se montre que si le widget n'a pas démarré au bout de quelques secondes
+       (un fichier n'a pas pu être chargé, navigateur trop ancien). js/main.js le retire dès qu'il démarre. -->
+  <div id="boot" class="boot" role="alert">
+    <p lang="fr"><strong>Sync+ ne démarre pas.</strong> Un fichier du widget n’a pas pu être chargé. Rechargez la page. Si rien ne change, mettez votre navigateur à jour (Firefox 138, Chrome 123, Edge 123, Safari 17.2 ou plus récent), ou essayez sans extension ni filtrage du réseau. Vos données ne risquent rien : ce que la SOURCE envoie continue d’arriver et sera recopié à la prochaine ouverture.</p>
+    <p lang="en"><strong>Sync+ is not starting.</strong> A file of the widget could not be loaded. Reload the page. If nothing changes, update your browser (Firefox 138, Chrome 123, Edge 123, Safari 17.2 or later), or try without extensions or network filtering. Your data is safe: what the SOURCE sends keeps arriving and will be copied the next time the widget opens.</p>
+    <p><a class="btn" href="">Recharger · Reload</a></p>
+  </div>
+</main>
 </body>
 </html>

@@ -7,7 +7,8 @@
 // Contrat (PORT_SHAPE) :
 //  - les fonctions de Grist, avec les droits de la personne qui a ouvert la page ;
 //  - `withLock(nom, fn)` : une seule exécution à la fois de `fn` sous ce nom, toutes pages du
-//    navigateur confondues (sans verrou possible : appeler `fn`) ;
+//    navigateur confondues (sans verrou possible : appeler `fn`). Le nom reçu finit par le document
+//    (`nom:<12 caractères de son identifiant>`, voir withLock plus bas) : le prendre tel quel ;
 //  - `text(clé, valeurs)` : le texte de la clé dans la langue de la personne (la clé elle-même si
 //    elle est inconnue : `errors.js` s'en sert pour reconnaître une erreur prévue) ;
 //  - `page` : la page est-elle visible (`visible`), quelque chose l'attend-il (`busy` : un assistant
@@ -77,7 +78,26 @@ export const postRows = call('postRows');
 export const publicRecords = call('publicRecords');
 export const publicAccess = call('publicAccess');
 export const shareInfo = call('shareInfo');
-export const withLock = call('withLock');
+
+// Un verrou vaut pour UN document. Le nom que reçoit le port porte donc le début de son identifiant : sans cela, deux
+// documents ouverts dans le même navigateur se faisaient la queue (un long renvoi de l'un retenait le rattrapage et la
+// recopie de l'autre). Douze caractères : l'identifiant court d'un document est le début du long, deux pages du même
+// document doivent tomber sur le même nom quelle que soit l'adresse qui les a ouvertes. L'identité est lue une fois par
+// port ; si elle ne peut pas l'être, le nom seul sert (verrou commun à tous les documents, comme avant).
+const LOCK_SCOPE = 12;
+let lockScope = null;
+async function lockName(mine, name) {
+  if (!lockScope || lockScope.port !== mine) {
+    const docId = await Promise.resolve().then(() => mine.docIdentity()).then(d => String((d && d.docId) || ''), () => '');
+    if (!docId) return name;
+    lockScope = { port: mine, id: docId.slice(0, LOCK_SCOPE) };
+  }
+  return `${name}:${lockScope.id}`;
+}
+export async function withLock(name, fn) {
+  const mine = current();
+  return mine.withLock(await lockName(mine, name), fn);
+}
 
 // Texte pour la personne (messages d'erreur, résumés d'un passage, étiquette d'une colonne écrite
 // dans le document).

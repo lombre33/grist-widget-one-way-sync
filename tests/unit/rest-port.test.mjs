@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PORT_SHAPE, createRestPort } from '../../js/engine/index.js';
+import { SQL_REFUSED_MS } from '../../js/engine/rest-port.js';
 
 const BASE = 'https://grist.example.org/o/equipe/api/docs/abcdefghijklmn';
 const KEY = 'ABCDEF0123456789abcdef';
@@ -128,6 +129,34 @@ test('isOwner : 403 = pas propriétaire ; une erreur réseau remonte et ne reste
   assert.equal(http.calls.length, 2);
   const owner = port(() => ({ body: { webhooks: [] } })).rest;
   assert.equal(await owner.isOwner(), true);
+});
+
+test('SQL refusé par Grist (403) : retenu dix minutes, puis redemandé ; les autres refus ne retiennent rien', async (t) => {
+  const realNow = Date.now;
+  let at = 1_800_000_000_000;
+  Date.now = () => at;
+  t.after(() => { Date.now = realNow; });
+  let status = 403;
+  const { rest, http } = port(() => (status === 200 ? { body: { records: [{ fields: { id: 1 } }] } } : status));
+  assert.equal(await rest.querySql('select 1'), null);
+  assert.equal(await rest.selectRows('T', ['a']), null);
+  assert.equal(await rest.journalStats('Journal_X', 'Sync_Recu', 'Synchro_Type'), null);
+  assert.equal(http.calls.length, 1, 'un seul appel : le refus vaut pour toute requête SQL de cette personne');
+  at += SQL_REFUSED_MS - 1000;
+  assert.equal(await rest.querySql('select 1'), null);
+  assert.equal(http.calls.length, 1);
+  // Passé le délai, Grist est redemandé : la personne est devenue propriétaire entre-temps.
+  at += 2000;
+  status = 200;
+  assert.deepEqual(await rest.querySql('select 1'), [{ id: 1 }]);
+  assert.deepEqual(await rest.querySql('select 1'), [{ id: 1 }]);
+  assert.equal(http.calls.length, 3);
+  // Une table absente (400) ou une réponse illisible ne dit rien des droits : la requête suivante part.
+  status = 400;
+  assert.equal(await rest.querySql('select x from "Absente"'), null);
+  status = 200;
+  assert.deepEqual(await rest.querySql('select 1'), [{ id: 1 }]);
+  assert.equal(http.calls.length, 5);
 });
 
 test('selectRows et journalStats : le SQL écrit, null quand Grist refuse', async () => {

@@ -4,6 +4,7 @@
 import { t } from './i18n.js';
 import { errorText, failure, known, noteError, recentErrors } from './engine/errors.js';
 import { guarded } from './guard.js';
+import { durationParts } from './engine/logic/estimate.js';
 
 // Recherche sans accents ni majuscules : chaque mot tapé doit se trouver dans le libellé.
 const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -89,6 +90,14 @@ export function helpButton(text, name) {
 export function withHelp(control, text, name = '') {
   const { button, panel } = helpButton(text, name || control.textContent.replace(/\s+/g, ' ').trim().slice(0, 90));
   return el('div', { class: 'has-help' }, el('div', { class: 'help-row' }, control, button), panel);
+}
+
+// Durée à dire à une personne (voir durationParts) : « moins d'une minute », « 20 min », « 1 h 30 ».
+export function durationText(seconds) {
+  const { h, min } = durationParts(seconds);
+  if (!h && !min) return t('common.dur.under');
+  if (!h) return t('common.dur.min', { n: min });
+  return min ? t('common.dur.hm', { h, m: min }) : t('common.dur.h', { h });
 }
 
 // Une phrase, ou un titre et sa phrase quand `title` est donné.

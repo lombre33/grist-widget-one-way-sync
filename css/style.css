@@ -75,6 +75,12 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .icon-button:hover { background: var(--surface-sunken); color: var(--text); }
 
 main { padding: 12px; max-width: 760px; margin: 0 auto; }
+/* Texte de secours d'index.html : caché, puis montré au bout de 4 s si le widget n'a pas démarré (main.js le retire dès qu'il tourne). */
+.boot { visibility: hidden; animation: boot-show 0s linear 4s forwards; border: 1px solid var(--border); border-left: 4px solid var(--danger); border-radius: var(--radius); padding: 12px 14px; background: var(--surface); }
+.boot p { margin: 0 0 10px; }
+.boot p:last-child { margin-bottom: 0; }
+.boot a.btn { text-decoration: none; color: var(--text); }
+@keyframes boot-show { to { visibility: visible; } }
 /* Avis d'une invitation arrivée d'un autre onglet (tab-link-ui.js) : au-dessus de l'écran, à sa largeur. */
 #offer { max-width: 760px; margin: 0 auto; padding: 12px 12px 0; }
 #offer:empty { display: none; }

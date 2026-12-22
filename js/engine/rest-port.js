@@ -69,12 +69,20 @@ const restOf = http => async (method, path, body) => {
 // propriétaire, l'origine du document) reste dans sa fermeture : un port créé a le sien.
 
 // Lectures SQL du document, avec les droits de la personne.
+// Un refus net de Grist (403 : la personne ne peut pas lire tout le document, donc pas de SQL pour elle) ne dépend pas de la
+// requête : il est retenu SQL_REFUSED_MS, sans rien redemander (mesuré : dix éditeurs redemandaient 105 fois en deux minutes).
+// Pas plus longtemps : un droit ou une règle d'accès peut changer en cours de session. Un autre refus (table absente, requête
+// invalide) ou un réseau muet ne retient rien.
+export const SQL_REFUSED_MS = 600000;
 function sqlPort(http) {
+  let refusedAt = null;
   // Une requête SQL de lecture sur le document, avec les droits de la personne (Grist la réserve à qui peut
   // lire tout le document) ; rend les lignes, ou null si Grist refuse (droits, table absente, requête invalide).
   async function querySql(query) {
+    if (refusedAt !== null && Date.now() - refusedAt < SQL_REFUSED_MS) return null;
     try {
       const response = await answer(http.request('GET', '/sql', { params: { q: query }, full: true }));
+      refusedAt = response.status === 403 ? Date.now() : null;
       return response.status >= 300 ? null : response.body.records.map(r => r.fields);
     } catch (e) {
       return null;

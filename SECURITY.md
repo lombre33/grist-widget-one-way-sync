@@ -329,6 +329,12 @@ onglets du même navigateur (`ONLY_TABS=1`).
   toujours une nouvelle clé : elle se confirme, fiche de la SOURCE affichée.
 - **Dates du futur** : une version ou une liste datée de plus de 10 minutes après l'heure de la
   CIBLE est rejetée (même instance, même horloge) : elle l'emporterait sur toutes les vraies.
+  « L'heure de la CIBLE » est celle du poste qui a la page ouverte, et un poste peut retarder : une
+  ligne dont la signature est vérifiée se juge donc à l'heure d'arrivée que Grist lui a donnée
+  (`Sync_Recu`), jamais plus tard. Une ligne non vérifiée (réception sans clé de signature) que seule
+  l'heure du poste refuse n'est ni dépliée ni effacée : elle attend dans le journal un poste à l'heure
+  (un jour au plus, mille lignes au plus), parce que qui détient le lien peut écrire cette heure
+  d'arrivée. Une version datée après sa propre arrivée reste rejetée, signée ou non.
 - **Suppressions** (depuis la 0.13.4, décision d'Antoine du 9 novembre : « côté CIBLE on est passif,
   la SOURCE répond de ses données ») : la CIBLE applique les suppressions de la SOURCE telles quelles,
   quel qu'en soit le nombre, Renforcé compris. Avant, une vague (plus de 10 lignes et 20 %, ou toute

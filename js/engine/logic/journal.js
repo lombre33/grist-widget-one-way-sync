@@ -91,6 +91,40 @@ const recentEntries = list => (Array.isArray(list) ? list : []).filter(e => Arra
 const FUTURE_S = 600;
 const listTime = list => Math.max(list.buckets ? list.buckets.t : 0, list.part ? list.part.t : 0);
 
+// « L'heure d'ici » est celle du poste, qui peut retarder ; l'heure d'arrivée d'une ligne brute (Sync_Recu) est posée
+// par Grist. Une ligne arrivée « après maintenant » dit donc que ce poste retarde, ou qu'elle ment sur son arrivée
+// (la clé du formulaire peut écrire cette colonne). On ne croit l'heure d'arrivée que d'une ligne dont la signature
+// est vérifiée (`sure`) : elle se juge alors à cette heure. Sinon, à un jour près (CLOCK_MAX_S : au-delà, ce n'est plus
+// une horloge mal réglée), ce qui serait bon à l'heure d'arrivée ATTEND (`wait`) un poste à l'heure : la ligne
+// reste dans le journal, rien n'est effacé. Rend { limit, wait?, late? } (`late` : retard du poste, en secondes).
+export const CLOCK_MAX_S = 86400;
+// Au plus HELD_MAX lignes attendent ainsi dans un journal ; les suivantes sont rejetées comme avant. Seule une réception sans clé
+// de signature (qui accepte déjà tout de qui détient le lien) peut en avoir : avec une clé, une ligne non signée est rejetée d'office.
+export const HELD_MAX = 1000;
+function rowLimit(row, now, sure) {
+  const here = now + FUTURE_S;
+  const arrived = row[RECEIVED_COL];
+  if (typeof arrived !== 'number' || !(arrived > now)) return { limit: here };
+  if (sure.has(row.id)) return { limit: arrived + FUTURE_S, late: arrived - now };
+  return arrived - now <= CLOCK_MAX_S ? { limit: here, wait: arrived + FUTURE_S, late: arrived - now } : { limit: here };
+}
+
+// Ce que la carte dit de l'horloge de ce poste, d'un passage à l'autre : `seen` = ce qu'a vu le dépliage ({ late, held },
+// ou rien s'il n'a lu aucune ligne brute), `was` = l'avis d'avant. Un retard de moins de CLOCK_SAID_S ne se dit pas ;
+// sans ligne brute pour en juger, l'avis d'avant tient CLOCK_KEPT_S. Rend { late, held, at } ou null.
+export const CLOCK_SAID_S = 120;
+export const CLOCK_KEPT_S = 3600;
+export function clockNotice(was, seen, at) {
+  if (!seen) return was && at - was.at < CLOCK_KEPT_S ? { ...was, held: 0 } : null;
+  return seen.held || seen.late >= CLOCK_SAID_S ? { late: seen.late, held: seen.held, at } : null;
+}
+
+// Une ligne brute non vérifiée a-t-elle quelque chose que l'heure d'ici refuse et que son heure d'arrivée accepterait ?
+function waitsForClock(row, read, exportId, limit, wait) {
+  if (!read) return Boolean(readRaw(row, exportId, wait));
+  return Boolean(read.lot) && read.lot.lines.some(l => l.order > limit && !(l.order > wait));
+}
+
 // Ce que dit une ligne brute : { table, list, text }, { table, lot } ou { end } (la SOURCE a coupé
 // cet envoi, voir endNotice), ou null si elle ne peut pas venir de la SOURCE de cet export
 // (`exportId`) : autre export, type inconnu, table au nom invalide, liste, lot ou colonnes
@@ -152,19 +186,34 @@ export const touchedTables = (changed, watched) => (changed === null ? null
 // Les morceaux de fichiers de l'export restent pour la réception des fichiers (voir files.js).
 // Rejetées aussi (comptées dans `rejected`) : les lignes de `bad` (mal signées, voir trust.js) et
 // les versions datées du futur (`now` : heure d'ici, en secondes). Les colonnes décrites par une
-// ligne de `bare` (liste vide, non signée) ne sont pas lues.
-export function planUnpack(journalRows, journalTable, { exportId = null, max = Infinity, now = Infinity, bad = new Set(), bare = new Set() } = {}) {
+// ligne de `bare` (liste vide, non signée) ne sont pas lues. Poste qui retarde (voir rowLimit) : une ligne
+// de `sure` (signature vérifiée) se juge à son heure d'arrivée ; une autre, que l'heure d'ici refuserait à tort,
+// n'est ni dépliée ni effacée : `clock` = { late (retard vu, en secondes), held (lignes qui attendent) }.
+export function planUnpack(journalRows, journalTable, { exportId = null, max = Infinity, now = Infinity, bad = new Set(), bare = new Set(), sure = new Set() } = {}) {
   const all = journalRows.filter(r => isRaw(r) && !(exportId && r[TYPE_COL] === KIND.part && r[EXPORT_COL] === exportId)).sort((a, b) => a.id - b.id);
-  const raw = all.slice(0, max);
   const added = [];
+  const removed = [];
   const gaps = { missing: new Map(), big: new Map(), arrived: new Map(), resent: new Set(), tally: new Map(), recent: new Map() };
   let rejected = 0;
   let ended;
-  const limit = now + FUTURE_S;
+  let seen = 0; // lignes brutes examinées : celles qui attendent un poste à l'heure ne comptent pas dans `max`
+  let late = 0;
+  const held = [];
   const schemas = new Map(journalRows.filter(r => !isRaw(r) && !isBlank(r[SCHEMA_COL])).sort((a, b) => a.id - b.id).map(r => [r[TABLE_COL], r[SCHEMA_COL]]));
-  for (const got of raw) {
+  for (const got of all) {
+    if (removed.length >= max) break;
+    seen++;
     const row = bare.has(got.id) ? { ...got, [SCHEMA_COL]: '' } : got;
+    const clock = rowLimit(row, now, sure);
+    const { limit } = clock;
     const read = bad.has(row.id) ? null : readRaw(row, exportId, limit);
+    if (!bad.has(row.id) && clock.wait && held.length < HELD_MAX && waitsForClock(row, read, exportId, limit, clock.wait)) {
+      held.push(row.id);
+      late = Math.max(late, clock.late);
+      continue;
+    }
+    removed.push(row.id);
+    if (read && clock.late && !clock.wait) late = Math.max(late, clock.late); // seule une ligne vérifiée dit le retard
     if (!read) {
       rejected++;
       continue;
@@ -178,13 +227,13 @@ export function planUnpack(journalRows, journalTable, { exportId = null, max = I
     added.push(...rows);
     if (read.lot) noteGaps(gaps, read.table, read.lot, !isBlank(row[RESEND_COL]));
   }
-  const removed = raw.map(r => r.id);
   const plain = map => Object.fromEntries(map);
   return {
     added, removed, actions: unpackActions(journalTable, added, removed),
     missing: plain(gaps.missing), big: plain(gaps.big), arrived: plain(gaps.arrived), resent: [...gaps.resent], tally: plain(gaps.tally),
-    recent: Object.fromEntries([...gaps.recent].map(([table, byPrefix]) => [table, [...byPrefix]])), rejected, left: all.length - raw.length,
+    recent: Object.fromEntries([...gaps.recent].map(([table, byPrefix]) => [table, [...byPrefix]])), rejected, left: all.length - seen,
     ...(ended === undefined ? {} : { ended }),
+    ...(late || held.length ? { clock: { late: Math.round(late), held: held.length } } : {}),
   };
 }
 

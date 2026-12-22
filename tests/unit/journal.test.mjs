@@ -1,7 +1,7 @@
 // Journal (CIBLE) : dépliage des lignes reçues, lots et listes, purge, historique, lien public.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersion, destProblem, expandRows, isRaw, latestByKey, nextGaps, parseList, parseLot, planPull, planPurge, planUnpack, recentChanges, rowsByTable, sentColumns, touchedTables } from '../../js/engine/logic/journal.js';
+import { CLOCK_KEPT_S, CLOCK_MAX_S, CLOCK_SAID_S, HELD_MAX, clockNotice, compareVersion, destProblem, expandRows, isRaw, latestByKey, nextGaps, parseList, parseLot, planPull, planPurge, planUnpack, recentChanges, rowsByTable, sentColumns, touchedTables } from '../../js/engine/logic/journal.js';
 import { KIND } from '../../js/engine/logic/common.js';
 import { j, list, done, gone, part, EXPORT } from './fixtures.mjs';
 
@@ -381,4 +381,65 @@ test('destinations choisies : une table d\'ici reçoit une seule table envoyée,
   assert.deepEqual(destProblem([{ table: 'A', dest: 'T' }, { table: 'B', dest: 'T' }], []), { code: 'destTwice', vars: { dest: 'T' } });
   assert.deepEqual(destProblem([{ table: 'A', dest: 'Synchro' }], []), { code: 'destReserved', vars: { dest: 'Synchro' } });
   assert.equal(destProblem([{ table: 'A', dest: 'Journal_x' }], []).code, 'destReserved');
+});
+
+// Audit du 22 décembre 2026 (F1) : un poste dont l'horloge retarde prenait une version normale pour une version du futur,
+// et l'effaçait du journal pour tout le monde.
+test('CIBLE : un poste qui retarde ne détruit plus ce qui arrive', () => {
+  const row = (id, extra) => ({ id, Synchro_Export: 'e', Synchro_Table: 'Contacts', Synchro_Type: 'lot', Synchro_Colonnes: '[]', Synchro_Renvoi: '', ...extra });
+  const lotOf = (...lines) => JSON.stringify({ lignes: lines, total: lines.length });
+  const real = 10000; // l'heure vraie, celle de Grist : l'arrivée et la version en portent la marque
+  const lateNow = real - 1200; // le poste retarde de vingt minutes
+  const lot = row(1, { Sync_Recu: real + 1, Synchro_Lot: lotOf(['a', real, false, { Nom: 'Anna' }]) });
+  // Signature vérifiée : la ligne se juge à l'heure d'arrivée posée par Grist, elle est dépliée.
+  const sure = planUnpack([lot], 'J', { exportId: 'e', now: lateNow, sure: new Set([1]) });
+  assert.deepEqual([sure.rejected, sure.removed, sure.added.length], [0, [1], 1]);
+  assert.deepEqual(sure.clock, { late: 1201, held: 0 }, 'le retard du poste est dit');
+  // Sans signature vérifiée : rien n'est déplié NI effacé, la ligne attend un poste à l'heure.
+  const unsure = planUnpack([lot], 'J', { exportId: 'e', now: lateNow });
+  assert.deepEqual([unsure.rejected, unsure.removed, unsure.added, unsure.actions], [0, [], [], []]);
+  assert.deepEqual(unsure.clock, { late: 1201, held: 1 });
+  assert.equal(unsure.left, 0, 'une ligne qui attend l\'horloge ne relance pas un passage rapide');
+  // Le même journal, lu par un poste à l'heure : la ligne passe, sans rien signaler.
+  const onTime = planUnpack([lot], 'J', { exportId: 'e', now: real + 5 });
+  assert.deepEqual([onTime.rejected, onTime.removed, onTime.added.length, onTime.clock], [0, [1], 1, undefined]);
+  // Une liste des clés suit la même règle.
+  const keys = row(2, { Synchro_Type: 'cles', Sync_Recu: real + 1, Synchro_Ids: JSON.stringify({ t: real, seaux: { 3: [] } }) });
+  assert.deepEqual(planUnpack([keys], 'J', { exportId: 'e', now: lateNow }).removed, []);
+  assert.deepEqual(planUnpack([keys], 'J', { exportId: 'e', now: lateNow, sure: new Set([2]) }).removed, [2]);
+  // Une version datée après sa propre arrivée reste rejetée, signée ou non, quelle que soit l'horloge d'ici.
+  const forged = row(3, { Sync_Recu: real + 1, Synchro_Lot: lotOf(['z', real + 5000, false, {}]) });
+  for (const opts of [{ now: lateNow }, { now: lateNow, sure: new Set([3]) }, { now: real }]) {
+    const plan = planUnpack([forged], 'J', { exportId: 'e', ...opts });
+    assert.deepEqual([plan.rejected, plan.removed], [1, [3]], JSON.stringify(opts));
+  }
+  // Une arrivée « dans plus d'un jour » n'est pas une horloge mal réglée : rejetée comme avant, sauf signature vérifiée.
+  const far = row(4, { Sync_Recu: real + 3 * CLOCK_MAX_S, Synchro_Lot: lotOf(['y', real + 3 * CLOCK_MAX_S, false, {}]) });
+  assert.deepEqual(planUnpack([far], 'J', { exportId: 'e', now: real }).removed, [4]);
+  assert.equal(planUnpack([far], 'J', { exportId: 'e', now: real }).rejected, 1);
+  // Une ligne mal signée n'attend jamais : rejetée et effacée.
+  assert.deepEqual(planUnpack([lot], 'J', { exportId: 'e', now: lateNow, bad: new Set([1]) }).removed, [1]);
+  // Les lignes qui attendent ne prennent pas la place des autres dans un passage borné.
+  const plain = id => row(id, { Sync_Recu: lateNow - 50, Synchro_Lot: lotOf([`k${id}`, lateNow - 60, false, {}]) });
+  const held = [5, 6, 7].map(id => row(id, { Sync_Recu: real + 1, Synchro_Lot: lotOf([`h${id}`, real, false, {}]) }));
+  const mixed = planUnpack([...held, plain(8), plain(9), plain(10)], 'J', { exportId: 'e', now: lateNow, max: 2 });
+  assert.deepEqual([mixed.removed, mixed.clock.held, mixed.left], [[8, 9], 3, 1]);
+  // Borne : pas plus de HELD_MAX lignes en attente dans un journal, les suivantes sont rejetées comme avant.
+  const many = Array.from({ length: HELD_MAX + 2 }, (_, i) => row(100 + i, { Sync_Recu: real + 1, Synchro_Lot: lotOf([`m${i}`, real, false, {}]) }));
+  const capped = planUnpack(many, 'J', { exportId: 'e', now: lateNow });
+  assert.deepEqual([capped.clock.held, capped.rejected, capped.removed.length], [HELD_MAX, 2, 2]);
+});
+
+test('CIBLE : l\'avis d\'horloge se dit, tient sans arrivée, et part quand le poste est à l\'heure', () => {
+  assert.equal(clockNotice(null, undefined, 100), null);
+  assert.equal(clockNotice(null, { late: 0, held: 0 }, 100), null);
+  assert.equal(clockNotice(null, { late: CLOCK_SAID_S - 1, held: 0 }, 100), null, 'quelques secondes d\'écart ne se disent pas');
+  assert.deepEqual(clockNotice(null, { late: 1200, held: 0 }, 100), { late: 1200, held: 0, at: 100 });
+  assert.deepEqual(clockNotice(null, { late: 30, held: 2 }, 100), { late: 30, held: 2, at: 100 }, 'des envois qui attendent se disent toujours');
+  const was = { late: 1200, held: 3, at: 100 };
+  // Aucune ligne brute à ce passage (un autre poste a tout déplié) : l'avis du retard reste un temps, plus rien n'attend.
+  assert.deepEqual(clockNotice(was, undefined, 200), { late: 1200, held: 0, at: 100 });
+  assert.equal(clockNotice(was, undefined, 100 + CLOCK_KEPT_S), null);
+  // Des lignes brutes lues sans rien retenir : le poste est à l'heure.
+  assert.equal(clockNotice(was, { late: 0, held: 0 }, 200), null);
 });

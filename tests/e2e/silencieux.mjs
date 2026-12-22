@@ -205,6 +205,20 @@ const cases = {
   },
 
   // Éditeur d'un document CIBLE dont le droit de structure est réservé aux propriétaires : « Arrêter la réception » échoue.
+  // Le poste de la personne qui a la page de la CIBLE ouverte retarde de vingt minutes (heure réglée à la main, pile usée). Avant
+  // la correction du 22 décembre 2026, la modification était prise pour une version « du futur » : rejetée, sa ligne effacée du journal,
+  // donc perdue pour tout le monde, avec un avis d'« arrivée suspecte ». L'horloge de la page est décalée par Playwright.
+  async horlogeEnRetard(p) {
+    await p.dv.page.clock.install({ time: new Date(Date.now() - 20 * 60 * 1000) });
+    await keepOpen(p.dv, p.dst.url, 'Recevoir');
+    await change(p, 0, 'horloge-en-retard@x.fr');
+    log(`[horlogeEnRetard] modification reçue par un poste qui retarde de 20 minutes : ${await arrives(p, 'horloge-en-retard@x.fr')}`);
+    log(`[horlogeEnRetard] ${await gap(p)}`);
+    await sleep(12000);
+    const card = flat(await p.dv.text());
+    log(`[horlogeEnRetard] carte CIBLE (sans rouvrir) : ${cut(card)}`);
+    log(`[horlogeEnRetard] ATTENDU « L'horloge de ce poste retarde » : ${/horloge de ce poste retarde/.test(card) ? 'OUI' : 'NON'} ; « Arrivées suspectes » (ne doit pas y être) : ${/Arrivées suspectes/.test(card) ? 'OUI' : 'non'}`);
+  },
   async editeurSansStructure(p) {
     // Ce que fait la case « Permettre aux éditeurs de modifier la structure » décochée : règle `user.Access != OWNER` → `-S` sur la ressource `*`.
     const known = (await records(p.dst.doc, '_grist_ACLResources')).find(r => r.tableId === '*' && r.colIds === '*');
