@@ -460,12 +460,50 @@ arrête une relecture quand le port a changé (autre document). Pour un essai : 
 postes sur un Grist en mémoire), et le cas `noteEcrasee` de `tests/e2e/silencieux.mjs` (vrai Grist : une option cochée, effacée 100 ms plus tard par
 l'écriture d'un autre poste, revient en moins de 4 s et l'écriture de l'autre poste est gardée).
 
+## Savoir sans ouvrir la page si les tables sont à jour (5.10.0)
+
+La recopie ne se fait que page ouverte ; rien ne disait, hors du widget, si des envois attendaient. Deux ajouts, tous deux sans effet tant que
+l'hôte ne les demande pas (la table) ou que le port ne sait pas lire quelques lignes (`pickRows`).
+
+- **Table d'état des réceptions** (`logic/status-table.js`, `target/status-table.js`). `createStatusTable()` crée `<préfixe>Synchro_Etat` et sa page
+  (celle que Grist donne à toute table neuve, renommée `status.page`), une ligne par réception alimentée par un webhook (pas un lien public, que
+  seule une page ouverte lit). **Grist la calcule seul**, à chaque arrivée dans le journal, page du widget fermée ou non :
+  `En_attente` = `len(<journal>.lookupRecords(Sync_Applique=False))`, `Etat` (les textes `status.ok`, `status.waiting`, `status.lost`),
+  `Dernier_envoi` et `Derniere_recopie` (dates lues dans `Suivi`, une formule de déclenchement sur les deux comptes : le nombre de lignes reçues
+  monte, c'est une arrivée ; le nombre de lignes en attente baisse, c'est une recopie). Colonnes techniques retirées de la page : `Journal`,
+  `Bruts`, `Suivi`. Les formules nomment les journaux en clair, chacun dans une fonction (un journal supprimé à la main ne met en erreur que sa
+  ligne) : `syncStatusTable(schema)` remet lignes et formules d'accord quand les réceptions changent ; l'appeler à l'affichage complet de l'écran
+  (syncPlus : `keepStatusTable`, onglet Recevoir), pas à chaque redessin. `statusKind(schema)` : `'none'`, `'own'`, `'foreign'` (une table de ce
+  nom faite à la main : jamais reprise, jamais effacée, `createStatusTable` lève `statusTableForeign`). `removeStatusTable()` l'efface avec sa page.
+  **Jamais d'office** : c'est une table de plus, lisible par toute personne qui lit le document (nom de la réception, tables, nombres, dates ;
+  aucune donnée reçue). Créer, réécrire une formule ou retirer demande le droit de structure : sans lui, le refus de Grist, et la ligne d'une
+  réception que la formule ne nomme pas encore dit « Journal introuvable » jusqu'au passage d'une personne qui l'a.
+- **Faits vérifiés dans Grist 1.7.23** : une arrivée par la clé d'un formulaire recalcule ces formules sans être refusée (Grist les calcule, la
+  clé ne les écrit pas) ; `AddTable` accepte `label` et `widgetOptions` des colonnes mais pas `recalcDeps` (posé ensuite, `settleActions`) ; les
+  dates ne bougent ni au rechargement du document ni pour une écriture ailleurs ; le dépliage (qui retire la ligne reçue et ajoute ses versions)
+  ne redate pas l'arrivée. L'heure vient de `time.time()` : une formule qui appelle `NOW()` serait recalculée toutes les heures. Coût mesuré
+  (`tests/e2e/tools/probe-status-cost.mjs`, journal de 5 000 lignes) : arrivée 11 ms sans la table, 12 ms avec ; recopie 9 ms, puis 11 ms.
+- **Page en arrière-plan** (`dueHidden`, `HIDDEN_MS` = 60 s, `target/loop.js`) : avant, une page cachée (autre onglet du navigateur au premier
+  plan) ne recopiait rien. Elle reste maintenant **en secours** : une fois par minute, le coup d'œil sur la plus récente ligne ouverte de chaque
+  journal (une ligne), toujours patient (`patientFor`) : elle ne passe que si une ligne reçue attend depuis une minute (`TAKEOVER_MS`), quinze
+  secondes pour une version dépliée (`WAIT_MS`), sans qu'une page visible s'en soit chargée. Ni passage de routine, ni lien public, ni écran refait
+  (personne ne la regarde) ; une recopie en échec est retentée à son rythme. Le navigateur peut ralentir ou endormir un onglet caché : c'est un
+  secours, pas une promesse, et un widget dont la **page Grist** n'est pas affichée n'existe pas (Grist détruit son cadre).
+- **Pour un hôte** : montrer en tête de carte si la réception est à jour (syncPlus : `recv.fresh`, d'après l'état de la carte et
+  `journalStats().last`) ; fournir les textes `status.*` avant d'appeler `createStatusTable` (ils sont écrits dans le document, dans la langue de
+  la personne) ; rien d'autre à faire.
+
+Essais : `tests/unit/status-table.test.mjs`, deux essais « onglet en arrière-plan » de `engine-looks.test.mjs` (contre-épreuve faite), et
+`ONLY_STATUS=1` du parcours e2e (vrai Grist : la table dit « En attente de recopie » page du widget fermée, puis « À jour » et la date de la recopie ;
+une page dite cachée recopie en 70 s ; table retirée avec sa page).
+
 ## Ce que le moteur écrit dans un document
 
 - SOURCE : la table `<préfixe>Synchro` (une seule table technique), les colonnes `id_sync`, `MajLe`, `RecalculLe` de
   chaque table envoyée, des webhooks (via le port), des règles d'accès dont le mémo commence par « Synchro : ».
 - CIBLE : une table `<préfixe>Journal_<export>` par réception avec sa page et son formulaire, les tables de destination
   (colonne `id_sync`), des règles d'accès, des pièces jointes.
+- Sur demande seulement (5.10.0) : la table `<préfixe>Synchro_Etat` et sa page, dans le document qui reçoit.
 - Notes (options de `Synchro_Export`, de `Synchro_Ids` d'un journal, de `id_sync` d'une table reçue) : depuis la 5.9.0, les deux premières
   portent la clé `ecrit` (marques des dernières écritures, sans secret ni donnée).
 - Tables internes lues ou écrites : `_grist_Tables`, `_grist_Tables_column`, `_grist_Views`, `_grist_Views_section`,

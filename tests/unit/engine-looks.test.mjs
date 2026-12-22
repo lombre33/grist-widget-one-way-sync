@@ -605,3 +605,54 @@ test('un passage qui n\'a pas tout déplié revient au coup d\'œil suivant', as
     mock.timers.reset();
   }
 });
+
+// Onglet en arrière-plan : la page reste en secours (voir dueHidden).
+const hideable = (shown) => port => ({ ...port, page: { ...port.page, visible: () => shown.now } });
+
+test('onglet en arrière-plan : la page ne lit rien de lourd, et recopie en secours ce que personne n\'a pris au bout d\'une à deux minutes', async () => {
+  const shown = { now: true };
+  const { doc } = await openPage({ port: hideable(shown) });
+  try {
+    await ticks(3);
+    shown.now = false;
+    const reads = journalReads(doc);
+    const picks = doc.picks.length;
+    await ticks(30); // cinq minutes cachée, sans rien : ni passage de routine, ni lecture du journal
+    assert.equal(journalReads(doc), reads, 'aucune lecture du journal entier');
+    const looks = doc.picks.slice(picks);
+    assert.ok(looks.length >= 4 && looks.length <= 6, `un coup d'œil par minute (${looks.length})`);
+    assert.ok(looks.every(p => p.tableId === JOURNAL && p.limit === 1));
+    doc.tick(100);
+    dropLot(doc, alice('Paris'));
+    await ticks(5);
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Lyon'], 'pas encore : une page visible a d\'abord sa chance');
+    await ticks(9);
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Paris'], 'personne ne l\'a pris : la page cachée s\'en charge');
+    assert.equal(journalReads(doc) - reads, 1, 'un seul passage');
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('onglet en arrière-plan : quand une page visible fait le travail, la page cachée ne lit jamais le journal', async () => {
+  const shown = { now: true };
+  const { doc } = await openPage({ port: hideable(shown) });
+  try {
+    await ticks(3);
+    shown.now = false;
+    const other = otherPage(doc);
+    const reads = journalReads(doc);
+    for (const city of ['Paris', 'Grenoble', 'Marseille-en-Beauvaisis']) {
+      doc.tick(100);
+      dropLot(doc, alice(city));
+      await ticks(2);
+      other.unpack();
+      other.copy('k1', { Nom: 'Alice', Ville: city });
+      await ticks(7);
+    }
+    assert.deepEqual(receivedNames(doc, 'Contacts'), ['k1:Alice:Marseille-en-Beauvaisis']);
+    assert.equal(journalReads(doc), reads, 'la page cachée n\'a rien lu ni écrit');
+  } finally {
+    mock.timers.reset();
+  }
+});

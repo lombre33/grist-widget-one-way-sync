@@ -11,7 +11,7 @@ No server to host, no dependencies, and only the columns you pick leave the docu
 
 <img src="docs/images/14-cible-historique.png" width="820" alt="The widget in the receiving document: the “Annuaire” export is up to date and lists the rows added, changed and deleted since the last visit">
 
-<sub>Version 0.31.9 · Grist 1.7.11 or later · GPL-3.0 license · Grist Factory</sub>
+<sub>Version 0.32.0 · Grist 1.7.11 or later · GPL-3.0 license · Grist Factory</sub>
 
 </div>
 
@@ -158,7 +158,9 @@ own picture help. The same walkthrough in French: [`docs/04-tutoriel.md`](docs/0
   a status to copy for the person who sends.
 - **Clear tracking**: one card per export and per reception, last delivery, errors explained,
   collapsed history of changes since the last visit, with row numbers, values before and after,
-  and columns added to the export.
+  and columns added to the export. A reception card first says whether the tables are up to date and when the last
+  delivery arrived; on request, a **status table** that Grist computes itself says so outside the widget too, with
+  the widget page closed ("Up to date", "Waiting to be copied", dates).
 - **Copyable diagnostic** (Settings): version, state of sends and receptions, recent errors,
   with no table data, address or code; and a **send history** on each export (resends, catch-ups,
   pauses, recipients). A **Clear the history** button (export on the SOURCE side, reception on the

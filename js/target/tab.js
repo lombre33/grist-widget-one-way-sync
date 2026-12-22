@@ -27,6 +27,7 @@ import { ownsSync } from '../engine/logic/strays.js';
 import { optionsDialog } from './options.js';
 import { restyleDialog } from './restyle.js';
 import { addWidgetFor, readWidgetSpots, widgetCandidates, widgetLabel } from './widget-page.js';
+import { keepStatusTable, statusLine } from './status.js';
 import { receiveWizard } from './wizard.js';
 import { reinforceKind, reinforceNotes } from './reinforce.js';
 import { structureNotes } from './structure.js';
@@ -152,16 +153,21 @@ export async function renderTarget(root = container, { periodic = false } = {}) 
   const schema = await readSchema();
   if (!periodic && owner && ownsSync(schema)) await protectMemos(); // Échange : le webhook de retour garde la fiche de la SOURCE hors de son mémo
   const groups = await receivedGroups(schema, owner || state.viewer);
+  if (!periodic && !state.readOnly) await keepStatusTable(schema); // table d'état des réceptions, si elle existe : une ligne par réception
   const out = el('div', { class: 'out' }, lastNotice());
   await prepareReceptions(groups, { owner, periodic }, out);
-  redraw(container, targetPage(groups, groups.map(safeCard), { owner, out }));
+  const status = statusLine(schema, {
+    readOnly: state.readOnly, out: () => container.querySelector('.out'), rerender: renderTarget,
+    flash: (node) => { flash = { node, until: Date.now() + NOTICE_MS }; },
+  });
+  redraw(container, targetPage(groups, groups.map(safeCard), { owner, out, status }));
   if (!state.readOnly) await openPending(groups, periodic);
   // « Accepter une invitation » demandé juste avant le rechargement que la pose des règles d'accès de Synchro a causé (Échange).
   if (!periodic && !state.readOnly && wizardAsked('reception', { consume: true }) && !document.querySelector('.scrim')) receiveWizard(null, renderTarget);
 }
 
 // L'écran de Recevoir : barre d'actions, avis, réceptions (ou ce qui explique qu'il n'y en a pas), aide.
-function targetPage(groups, cards, { owner, out }) {
+function targetPage(groups, cards, { owner, out, status }) {
   const empty = el('p', { class: 'muted' }, t(state.readOnly ? 'recv.emptyViewer' : 'recv.empty'));
   return [targetToolbar(groups, out),
     state.readOnly ? message('warn', t('common.readonly')) : null,
@@ -170,6 +176,7 @@ function targetPage(groups, cards, { owner, out }) {
     out,
     lostList.length ? el('div', { class: 'cards' }, lostList.map(lost => lostCard(lost, owner))) : null,
     cards.length ? el('div', { class: 'cards' }, cards, el('p', { class: 'muted small', title: t('recv.auto.detail') }, t('recv.auto'))) : empty,
+    status,
     roleGuide({ you: 'target' })].filter(Boolean);
 }
 
@@ -329,10 +336,20 @@ function linkNotes(group) {
 // sont pas encore recopiés (la recopie ne tourne que page ouverte et visible).
 function arrivalNotes({ stats, waiting }) {
   if (waiting || !stats || !stats.n) return null;
-  return [
-    stats.last ? el('p', { class: 'muted small', title: t('recv.arrival.count', { n: stats.n }) }, t('recv.arrival', { at: dateText(stats.last * 1000) })) : null,
-    stats.raw ? message('info', t('recv.arrival.raw', { n: stats.raw })) : null,
-  ];
+  return stats.raw ? message('info', t('recv.arrival.raw', { n: stats.raw })) : null;
+}
+
+// Première ligne de la carte : les tables sont-elles à jour, et de quand date le dernier envoi reçu. La carte répond d'abord à
+// « suis-je à jour ? », avant tout conseil (dont celui de poser le widget sur la page de la table reçue, qui ne dit rien des
+// données). « À jour » : tout ce qui est arrivé ici est recopié, sans rien à valider ni à attendre ; la date dit le reste (une
+// SOURCE qui n'envoie plus se voit à une date ancienne). Un non-propriétaire n'a pas la date : Grist lui refuse le calcul.
+function freshLine(group, status) {
+  if (group.waiting) return null;
+  const { stats } = group;
+  const at = stats && stats.last ? dateText(stats.last * 1000) : '';
+  const count = stats && stats.n ? t('recv.arrival.count', { n: stats.n }) : null;
+  if (!['ok', 'widget'].includes(status) || (stats && stats.raw)) return at ? el('p', { class: 'muted small', title: count }, t('recv.arrival', { at })) : null;
+  return el('p', { class: 'fresh', 'data-fresh': '', title: count }, icon('check'), t(at ? 'recv.fresh' : 'recv.fresh.undated', { at }));
 }
 
 const reportButton = () => smallButton(t('recv.action.report'), 'copy', (e) => {
@@ -357,6 +374,7 @@ function syncCard(group) {
   const [status, tone] = cardStatus(group);
   return el('article', { class: 'card', 'data-journal': group.journal },
     el('div', { class: 'card-head' }, el('strong', {}, note.name), pill(t(`recv.status.${status}`), tone)),
+    freshLine(group, status),
     cardOrigin(group),
     note.tables.map(entry => tableLine(group, entry)),
     widgetNotice(group),

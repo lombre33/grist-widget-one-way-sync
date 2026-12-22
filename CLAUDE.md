@@ -408,7 +408,41 @@ Lu dans le code compilé des images Docker 1.7.22 et 1.7.23 (`docker cp <contene
 - **Essais, dans un vrai Grist 1.7.23** : parcours e2e complet vert (99 étapes, étape Protection comprise, environ 28 minutes sur 4 cœurs) ; `betises.mjs` `editeurSource,editeurCible,lecteurSource,lecteurCible` (le webhook arrive avec des éditeurs et lecteurs connectés, aucune erreur en console) ; `probe-surfaces.mjs` (223 routes refusées sur 415, comme avant) ; sondes jetables comparées 1.7.22 contre 1.7.23 (`apply` par un éditeur avec et sans droit de structure, éditeur sans lecture d'une colonne) : identiques aux trois tables ci-dessus près ; un éditeur sans droit de structure qui ouvre le widget de la CIBLE reçoit modification, ajout et suppression en 3 à 9 s, sur les deux versions. Non vérifié : DINUM lui-même (pare-feu et réglages de l'instance).
 - La branche V1 de la copie de structure (`claude/project-thread-wwc7x7`) utilise les mêmes actions : même verdict.
 
-## État : V0.31.9 (22 décembre 2026, audit externe, lot 3 : une note écrite par deux postes ne perd plus un choix)
+## État : V0.32.0 (22 décembre 2026, audit externe, lot 4 : savoir si les tables sont à jour, dans la carte et hors du widget)
+
+V0.32.0 (suite de l'audit externe, constats U3 et F5 : la carte d'une réception ne disait pas d'abord « suis-je à jour ? », et rien ne le disait hors du widget, alors que la recopie ne se fait que page ouverte). **Moteur 5.10.0** (mineure :
+ajouts ; **rien n'est écrit dans un document sans un geste** ; port, tables d'avant, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés, `formulas-golden` vert ; dit dans `GFS-ETAT.md`). Mode d'emploi : `js/engine/README.md`,
+« Savoir sans ouvrir la page si les tables sont à jour ».
+- **Deux cartes de décision posées à Antoine le 22 décembre, sans réponse au moment du code : ce qui est codé est l'option recommandée des deux.** (1) « table d'état calculée par Grist » (autres options : date de dernière recopie seule ; rien
+  hors du widget) ; (2) « faire recopier aussi une page restée dans un onglet en arrière-plan : oui, en secours » (autre option : non, le dire seulement). Si Antoine répond autrement : la table se retire en retirant `js/target/status.js` de
+  l'onglet (rien n'est créé d'office), le secours en remettant `page.visible() && await due()` dans `tick` (`engine/target/loop.js`).
+- **La carte dit d'abord si l'on est à jour** (`freshLine` de `js/target/tab.js`, `data-fresh`, textes `recv.fresh` « Vos tables sont à jour. Dernier envoi arrivé : {at}. » et `recv.fresh.undated`) : première ligne de la carte, avant tout
+  conseil (dont l'avis orange « Widget à ajouter », qui ne dit rien des données). « À jour » = tout ce qui est arrivé ici est recopié, rien à valider ni à attendre (état `ok` ou `widget`, aucune ligne brute) ; la date dit le reste (une SOURCE qui
+  n'envoie plus se voit à une date ancienne). Un non-propriétaire n'a pas la date (Grist lui refuse `/sql`, d'où `journalStats`) : il lit « tout ce qui est arrivé y est recopié ». Sinon la ligne d'avant (« Dernier envoi arrivé »).
+- **Onglet en arrière-plan, en secours** (`dueHidden`, `HIDDEN_MS` = 60 s, `looks.hidden`, `patientFor`) : une page cachée (autre onglet du navigateur au premier plan) ne recopiait rien, et rien ne le disait (limite notée en 0.31.1). Une fois par
+  minute, elle jette le coup d'œil de la 0.31.8 sur la plus récente ligne ouverte de chaque journal, toujours patiente : elle ne passe que si une ligne reçue attend depuis une minute (`TAKEOVER_MS`), quinze secondes pour une version dépliée
+  (`WAIT_MS`), sans qu'une page visible s'en soit chargée. Ni passage de routine, ni lien public, ni écran refait. Sans `pickRows` dans le port : rien, comme avant. **Ce n'est pas une promesse** : le navigateur peut ralentir ou endormir un onglet
+  caché, et une page **Grist** qui n'est pas celle du widget n'a pas de widget du tout (Grist détruit son cadre).
+- **Table d'état, sur demande** (`js/engine/logic/status-table.js`, `js/engine/target/status-table.js`, `js/target/status.js`) : en bas de l'onglet Recevoir, « Pour voir sans ouvrir cette page si vos tables sont à jour : Créer la table d'état »
+  (`data-status-table` = `none` ou `own` ; rien pour un lecteur, sans réception alimentée par un webhook, ni si une table de ce nom n'est pas celle du widget). Après une fenêtre qui dit ce qui est créé et que **toute personne qui lit le document la
+  verra**, le widget crée `Synchro_Etat` et sa page « État des réceptions » : une ligne par réception, colonnes `Reception`, `Tables`, `Etat`, `En_attente`, `Dernier_envoi`, `Derniere_recopie` (libellés et états dans la langue de la personne,
+  `status.*`), et trois colonnes techniques retirées de la page (`Journal`, `Bruts`, `Suivi`). **Grist la calcule seul**, page du widget fermée : `En_attente` = `len(<journal>.lookupRecords(Sync_Applique=False))` ; `Suivi` est une formule de
+  déclenchement sur les deux comptes (le nombre de lignes reçues monte : arrivée ; le nombre de lignes en attente baisse : recopie), heure lue par `time.time()`. Les formules nomment les journaux en clair, chacun dans une fonction (un journal
+  supprimé à la main ne met en erreur que sa ligne) ; `keepStatusTable` (affichage complet de l'onglet, pas les redessins périodiques, pas en lecture seule) remet lignes et formules d'accord quand les réceptions changent. « Retirer la table d'état »
+  l'efface avec sa page (`removeTechnicalTables`). Pour l'afficher ailleurs (page d'une table reçue) : « Ajouter un widget à la page », « Table », données `Synchro_Etat` (dit dans la fenêtre et le tutoriel).
+- **Faits vérifiés dans Grist 1.7.23, à ne pas redécouvrir** : une arrivée par la clé d'un formulaire recalcule les formules d'une autre table qui lit le journal, sans être refusée (webhook toujours 200) ; `AddTable` accepte `label` et
+  `widgetOptions` des colonnes, pas `recalcDeps` (posé ensuite, `settleActions`, avec `untieColIdFromLabel`) ; une date de formule de déclenchement ne bouge ni au rechargement du document ni pour une écriture ailleurs ; le dépliage ne redate pas
+  l'arrivée (le compte des lignes reçues ne monte pas). **Coût mesuré** (`ROWS=5000 node tests/e2e/tools/probe-status-cost.mjs`) : une arrivée dans un journal de 5 000 lignes, 11 ms sans la table, 12 ms avec ; une recopie, 9 puis 11 ms.
+- **Limites dites** : la table d'état ne sait rien d'une réception par lien public (pas de ligne) ; elle dit « À jour » quand tout ce qui est **arrivé** est recopié, pas quand la SOURCE a tout envoyé (un envoi perdu se lit à la date, et sur la
+  carte par le bilan) ; une version « À valider » ou qui attend ses fichiers compte « en attente » ; qui détient la clé du formulaire peut faire monter le compte et la date d'arrivée ; la ligne d'une réception neuve dit « Journal introuvable » tant
+  qu'une personne qui a le droit de structure n'a pas ouvert l'onglet Recevoir (formules à réécrire) ; libellés figés dans la langue de la création.
+- Textes : `recv.fresh*`, `status.*` (fr et en) ; tutoriel intégré (`t-daily`) et `docs/04` (« Onglet en arrière-plan », « Voir l'état sans ouvrir le widget ») ; README (fonctionnalités, limites) ; `SECURITY.md` (ce que la table montre à tout
+  lecteur, action de structure de plus) ; `docs/06`.
+- Testé : unit 689 (`status-table` ; `engine-looks` : deux essais « onglet en arrière-plan », contre-épreuve faite : le premier échoue avec `page.visible() && await due()`) ; vrai Grist 1.7.23, `ONLY_STATUS=1` (`statusSteps`, dans le parcours
+  complet après `orderSteps`) : la carte dit d'abord « Vos tables sont à jour », « Annuler » ne crée rien, table créée avec sa page et ses libellés, page du widget fermée la ligne passe à « En attente de recopie » sans rien recopier, page rouverte
+  « À jour » avec la date de la recopie et la date d'arrivée inchangée, page dite cachée (`document.visibilityState` redéfini dans le cadre) qui recopie en 70 s, table retirée avec sa page, réception qui continue.
+
+## État précédent : V0.31.9 (22 décembre 2026, audit externe, lot 3 : une note écrite par deux postes ne perd plus un choix)
 
 V0.31.9 (suite de l'audit externe, constat M2 ; même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). **Moteur 5.9.0** (mineure : rien d'ajouté ni de retiré au port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro`
 inchangés, `formulas-golden` vert ; **une clé de plus dans les deux notes, `ecrit`** ; dit dans `GFS-ETAT.md`). Mode d'emploi : `js/engine/README.md`, « Notes écrites par deux postes ».

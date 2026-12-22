@@ -114,6 +114,8 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-frame); padding: 10px 12px; }
 .card p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .card-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.card p.fresh { color: var(--good); font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.status-line { margin: 10px 0 0; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 /* « Plus d'actions » : fermé, un bouton parmi les autres ; ouvert, une rangée entière sous eux. */
 .more-actions[open] { flex-basis: 100%; }

@@ -1558,6 +1558,96 @@ try {
     await sameOrder('trois lignes ajoutées coup sur coup', 10);
     step('Ordre : les lignes arrivent chez la CIBLE dans l\'ordre de la SOURCE (envoi de l\'existant, paquet, ajouts coup sur coup), plus à l\'envers');
   }
+  // --- Fraîcheur visible : la carte de réception dit d'abord que les tables sont à jour ; la table d'état, créée sur demande, est
+  // calculée par Grist même page du widget fermée (elle dit « En attente de recopie » dès qu'un envoi arrive, puis « À jour ») ; un
+  // onglet en arrière-plan recopie en secours ce que personne n'a pris.
+  async function statusSteps() {
+    const src = await fichesDoc('État SOURCE');
+    const dst = await newDocWithWidget('État CIBLE');
+    await startExport(src, 'Fiches', 'Annuaire');
+    const code = await plainInvitation();
+    await approve(await accept(dst.doc, dst.url, code, '« Annuaire » : table Fiches.'), { url: src.url });
+    await openWidgetTab(dst.url, 'Recevoir');
+    const names = async () => (await records(dst.doc, 'Fiches')).map(r => r.Nom).sort();
+    await waitFor(async () => (await names()).length === 3, 'lignes reçues', 90000);
+    const card = widget().locator('.card[data-journal]').first();
+    await card.locator('[data-fresh]').waitFor({ timeout: 60000 });
+    assert.match(await card.locator('[data-fresh]').innerText(), /Vos tables sont à jour/);
+    // La ligne « à jour » vient avant le conseil d'ajouter le widget à la page de la table reçue.
+    assert.equal(await card.evaluate(node => [...node.children].findIndex(c => c.matches('[data-fresh]')) < [...node.children].findIndex(c => c.matches('[data-widget-missing]'))), true,
+      'la carte dit d\'abord que les tables sont à jour');
+    if (process.env.SHOTS) await card.screenshot({ path: join(process.env.SHOTS, 'carte-a-jour.png') });
+    step('Fraîcheur : la carte de réception dit d\'abord « Vos tables sont à jour », avant le conseil sur la page du widget');
+
+    // La table d'état : proposée en bas de l'onglet, créée seulement après confirmation.
+    const TABLE = 'Synchro_Etat';
+    const tableIds = async () => (await api('GET', `/docs/${dst.doc}/tables`)).tables.map(tb => tb.id);
+    const offer = () => widget().locator('[data-status-table="none"]').getByRole('button', { name: 'Créer la table d’état' });
+    await offer().click();
+    await dialog().getByText(/Grist la calcule lui-même, même quand la page du widget est fermée/).waitFor();
+    await dialogButton('Annuler').click();
+    assert.equal((await tableIds()).includes(TABLE), false, 'Annuler ne crée rien');
+    await offer().click();
+    await dialogButton('Créer la table d’état').click();
+    await widget().getByText(/Table\s«\sSynchro_Etat\s»\scréée/).waitFor({ timeout: 60000 });
+    await widget().locator('[data-status-table="own"]').waitFor();
+    const row = async () => (await records(dst.doc, TABLE))[0];
+    const first = await row();
+    assert.deepEqual([first.Reception, first.Tables, first.Etat, first.En_attente, first.Journal.startsWith('Journal_')], ['Annuaire', 'Fiches', 'À jour', 0, true]);
+    const meta = async table => records(dst.doc, table);
+    const tableRec = (await meta('_grist_Tables')).find(tb => tb.tableId === TABLE);
+    assert.equal((await meta('_grist_Views')).find(v => v.id === tableRec.primaryViewId).name, 'État des réceptions', 'la page porte un nom lisible');
+    const cols = (await meta('_grist_Tables_column')).filter(c => c.parentId === tableRec.id);
+    const sections = (await meta('_grist_Views_section')).filter(sec => sec.parentId === tableRec.primaryViewId).map(sec => sec.id);
+    const shown = (await meta('_grist_Views_section_field')).filter(f => sections.includes(f.parentId)).map(f => cols.find(c => c.id === f.colRef).colId);
+    assert.deepEqual(shown.sort(), ['Dernier_envoi', 'Derniere_recopie', 'En_attente', 'Etat', 'Reception', 'Tables'], 'les colonnes techniques ne sont pas sur la page');
+    assert.equal(cols.find(c => c.colId === 'Etat').label, 'État');
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'table-etat-ligne.png') });
+
+    // Page du widget fermée : l'envoi arrive dans le journal, Grist recalcule la table, rien n'est recopié.
+    await page.goto('about:blank');
+    const before = Date.now() / 1000;
+    await applyActions(src.doc, [['AddRecord', 'Fiches', null, { Nom: 'Zoé', Ville: 'Pau' }]]);
+    await waitFor(async () => (await row()).Etat === 'En attente de recopie', 'la table d\'état dit qu\'un envoi attend, page du widget fermée', 60000);
+    const waiting = await row();
+    assert.ok(waiting.En_attente >= 1 && waiting.Dernier_envoi >= before - 2, `un envoi reçu à l'instant (${waiting.Dernier_envoi})`);
+    assert.equal((await names()).includes('Zoé'), false, 'rien n\'est recopié page fermée');
+    // La page de la table d'état se lit dans Grist, sans le widget.
+    await page.goto(`${dst.url.replace(/\/p\/\d+.*$/, '')}/p/${tableRec.primaryViewId}`);
+    await page.getByText('En attente de recopie').first().waitFor({ timeout: 60000 });
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'table-etat-en-attente.png') });
+
+    // Page du widget rouverte : la recopie se fait, la table dit « À jour » et date la recopie ; le dépliage ne redate pas l'arrivée.
+    await openWidgetTab(dst.url, 'Recevoir');
+    await waitFor(async () => (await names()).includes('Zoé') && (await row()).Etat === 'À jour', 'recopié, la table d\'état le dit', 90000);
+    const done = await row();
+    assert.equal(done.En_attente, 0);
+    assert.equal(done.Dernier_envoi, waiting.Dernier_envoi, 'la date du dernier envoi reçu est celle de l\'arrivée, pas celle du dépliage');
+    assert.ok(done.Derniere_recopie >= waiting.Dernier_envoi, 'la dernière recopie suit l\'arrivée');
+    step('Table d\'état : créée sur demande, calculée par Grist page du widget fermée (« En attente de recopie », puis « À jour » et la date de la recopie)');
+
+    // Onglet en arrière-plan (joué en disant au widget que sa page est cachée) : la modification arrive quand même, en secours.
+    const frame = page.frames().find(f => f.url().startsWith(WIDGET_URL));
+    await frame.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+    await applyActions(src.doc, [['AddRecord', 'Fiches', null, { Nom: 'Yann', Ville: 'Dax' }]]);
+    const started = Date.now();
+    await waitFor(async () => (await names()).includes('Yann'), 'recopie par la page en arrière-plan', 240000);
+    const took = Math.round((Date.now() - started) / 1000);
+    assert.ok(took >= 30, `en secours seulement, une page visible a d'abord sa chance (${took} s)`);
+    await frame.evaluate(() => { delete document.visibilityState; });
+    step(`Onglet en arrière-plan : la page recopie en secours ce que personne n'a pris (${took} s)`);
+
+    // Retrait : la table et sa page partent, la réception continue.
+    await openWidgetTab(dst.url, 'Recevoir');
+    await widget().locator('[data-status-table="own"]').getByRole('button', { name: 'Retirer la table d’état' }).click();
+    await dialogButton('Retirer la table d’état').click();
+    await widget().getByText(/Table\s«\sSynchro_Etat\s»\sretirée/).waitFor({ timeout: 60000 });
+    assert.equal((await tableIds()).includes(TABLE), false);
+    assert.equal((await meta('_grist_Views')).some(v => v.name === 'État des réceptions'), false, 'sa page est partie avec elle');
+    await applyActions(src.doc, [['AddRecord', 'Fiches', null, { Nom: 'Xavier', Ville: 'Agen' }]]);
+    await waitFor(async () => (await names()).includes('Xavier'), 'la réception continue sans la table d\'état', 90000);
+    step('Table d\'état retirée en un clic confirmé, avec sa page ; la réception continue');
+  }
   // --- Tables de résumé de Grist : une table « Résumer » (une ligne par groupe) s'envoie comme une autre. Grist refuse toute colonne de
   // données dans un résumé : la clé id_sync est une formule (empreinte des valeurs du regroupement) et MajLe aussi (elle lit les colonnes
   // envoyées : seule la ligne du groupe touché repart). La CIBLE reçoit une table ordinaire : groupe nouveau = ligne ajoutée, agrégat
@@ -3188,8 +3278,8 @@ try {
     step('Protection : Grist refuse les règles (colonne effacée) — message précis, aucun export, avis dans l\'onglet, règle d\'autrui intacte ; corrigée, tout reprend');
   }
 
-  // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_MULTI=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
-  const only = Object.entries({ EXCHANGE: exchangeSteps, MULTI: multiExportSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
+  // Une seule série d'étapes (ONLY_EXCHANGE=1, ONLY_MULTI=1, ONLY_OPTIONS=1, ONLY_CHOICES=1, ONLY_TYPES=1, ONLY_ORDER=1, ONLY_STATUS=1, ONLY_SUMMARY=1, ONLY_STRUCTURE=1, ONLY_ADOPT=1, ONLY_NEWCOLS=1, ONLY_LAYOUT=1, ONLY_LINKS=1, ONLY_FORMAT=1, ONLY_FORMULAS=1, ONLY_FILES=1, ONLY_EXCHANGE_FILES=1, ONLY_STRAYS=1, ONLY_DOCLINK=1, ONLY_PROTECT=1, ONLY_CLEAN=1, ONLY_HISTORY=1, ONLY_PUBLIC=1, ONLY_WIDGETPAGE=1, ONLY_RENF=1, ONLY_NEWS=1, ONLY_ACCESS=1, ONLY_TABS=1).
+  const only = Object.entries({ EXCHANGE: exchangeSteps, MULTI: multiExportSteps, OPTIONS: optionsSteps, CHOICES: choicesSteps, TYPES: typesSteps, ORDER: orderSteps, STATUS: statusSteps, SUMMARY: summarySteps, STRUCTURE: structureSteps, ADOPT: adoptSteps, MATCH: matchSteps, NEWCOLS: newColumnsSteps, LAYOUT: layoutSteps, LINKS: linksSteps, FORMAT: formatSteps, FORMULAS: formulasSteps, FILES: filesSteps, EXCHANGE_FILES: exchangeFilesSteps, STRAYS: straySteps, DOCLINK: docLinkSteps, PROTECT: protectSteps, CLEAN: cleanSteps, HISTORY: historySteps, PUBLIC: publicStaySteps, RENF: renfSteps, NEWS: newsSteps, WIDGETPAGE: widgetPageSteps, TABS: tabSteps, ACCESS: accessSteps }).find(([name]) => process.env[`ONLY_${name}`]);
   if (only) {
     await only[1]();
     assert.deepEqual(errors, [], 'aucune erreur dans la console');
@@ -4245,6 +4335,7 @@ try {
   await choicesSteps();
   await typesSteps();
   await orderSteps();
+  await statusSteps();
   await summarySteps();
   await structureSteps();
   await adoptSteps();

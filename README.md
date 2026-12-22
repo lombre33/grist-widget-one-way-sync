@@ -11,7 +11,7 @@ Sans serveur à héberger, sans dépendance, et seules les colonnes que vous cho
 
 <img src="docs/images/14-cible-historique.png" width="820" alt="Le widget dans le document qui reçoit : l'export « Annuaire » est à jour et liste les lignes ajoutées, modifiées et supprimées depuis la dernière visite">
 
-<sub>Version 0.31.9 · Grist 1.7.11 ou plus récent · licence GPL-3.0 · Grist Factory</sub>
+<sub>Version 0.32.0 · Grist 1.7.11 ou plus récent · licence GPL-3.0 · Grist Factory</sub>
 
 </div>
 
@@ -168,7 +168,9 @@ aussi dans le widget (onglet **Tutoriel**), et chaque étape des assistants a so
   recopiés, et un état à copier pour la personne qui envoie.
 - **Suivi clair** : une carte par export et par réception, dernier envoi, erreurs expliquées,
   historique replié des changements depuis la dernière visite, avec numéro de ligne, valeurs
-  avant et après, et colonnes ajoutées à l'export.
+  avant et après, et colonnes ajoutées à l'export. La carte d'une réception dit d'abord si les tables sont à jour et de
+  quand date le dernier envoi arrivé ; sur demande, une **table d'état** que Grist calcule lui-même le dit aussi hors du
+  widget, page fermée (« À jour », « En attente de recopie », dates).
 - **Diagnostic à copier** (Réglages) : version, état des envois et des réceptions, erreurs
   récentes, sans aucune donnée des tables, adresse ni code ; et **historique des envois** sur
   chaque export (renvois, rattrapages, pauses, destinataires). Un bouton **Effacer l'historique**
@@ -269,7 +271,9 @@ L'analyse complète est dans [`SECURITY.md`](SECURITY.md).
 ## Limites
 
 - La recopie dans la CIBLE se fait quand un éditeur a la page du widget ouverte (même repliée) ;
-  entre-temps, les changements attendent dans le journal.
+  entre-temps, les changements attendent dans le journal. Un onglet resté en arrière-plan recopie en secours, au bout
+  d'une à deux minutes, tant que le navigateur ne l'endort pas ; la table d'état (sur demande) dit hors du widget si des
+  envois attendent.
 - Le reste d'un très gros changement, le rattrapage après une pause et le contenu des pièces
   jointes (25 Mo par fichier au plus) ne partent que lorsqu'un propriétaire de la SOURCE ouvre la
   page du widget.

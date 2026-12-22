@@ -57,6 +57,8 @@ const LOOK_OFF_MS = 600000;
 // pas à un poste parti ne coûte qu'une attente de TAKEOVER_MS, une fois : d'où une heure, pour qu'un changement isolé après un long
 // calme ne fasse pas relire le journal à tous les postes.
 const YIELD_MS = 3600000;
+// Onglet en arrière-plan : la page reste en secours et ne regarde les journaux qu'une fois par minute (voir dueHidden).
+const HIDDEN_MS = 60000;
 // Lignes relues par leur numéro après un dépliage, au plus (au-delà, le journal est relu en entier) : la demande tient dans l'adresse.
 const PICK_MAX = 200;
 // Ce qu'un passage note dans un journal (ce qui manque, le bilan, ses marques, les fiches des tables) : le passage suivant le
@@ -150,13 +152,14 @@ export const comparing = () => watch.compare; // pour le diagnostic
 // consolidateAll). `behind` : un passage a laissé un journal à un autre poste sans mettre sa carte à jour : l'écran est à refaire.
 // `calm` : coups d'œil de suite sans ligne laissée à un autre poste ; l'écran d'une page qui ne travaille pas n'est refait qu'au
 // second (une accalmie : refaire l'écran pendant que l'autre poste recopie, c'est écrire en même temps que lui).
+// `hidden` : le dernier coup d'œil a été jeté onglet caché (la page est alors patiente pour tous les journaux), à `hiddenAt`.
 // `seats` : réception en lecture seule (voir lockAclRules), où seul un propriétaire recopie : sa page ne laisse le pas à personne
 // ('front'), celle d'un autre lui laisse toujours une ligne reçue le temps de TAKEOVER_MS ('back').
 const looks = {
   known: new Map(), waited: new Map(), yields: new Map(), roles: new Map(), forced: new Set(), forcedAll: false, behind: false,
-  calm: 0, seats: new Map(), again: false, refreshAt: 0, at: 0, deepAt: 0, fails: 0, offUntil: 0,
+  calm: 0, seats: new Map(), again: false, refreshAt: 0, at: 0, deepAt: 0, fails: 0, offUntil: 0, hidden: false, hiddenAt: 0,
 };
-const patientFor = (journal, now) => looks.seats.get(journal) !== 'front' && (looks.seats.get(journal) === 'back' || now < (looks.yields.get(journal) || 0));
+const patientFor = (journal, now) => looks.seats.get(journal) !== 'front' && (looks.hidden || looks.seats.get(journal) === 'back' || now < (looks.yields.get(journal) || 0));
 export const looking = () => looks.fails === 0 && Date.now() >= looks.offUntil; // pour le diagnostic : le coup d'œil sur les journaux répond
 let onChange = async () => {}; // l'onglet, redessiné quand un passage a changé quelque chose
 const inflow = new Map(); // journal -> { ids, at } : lignes reçues vues au passage précédent
@@ -174,7 +177,7 @@ export function startAutoConsolidation(render) {
   // arrêter la recopie jusqu'à ce que la page soit rouverte (audit du 25 novembre : la boucle s'arrêtait sans un mot).
   const tick = async () => {
     try {
-      if (page.visible() && await due()) await consolidateAll();
+      if (page.visible() ? await due() : await dueHidden()) await consolidateAll();
     } catch (e) {
       console.warn(e);
       noteError(e);
@@ -198,6 +201,7 @@ export function startAutoConsolidation(render) {
 // ici, garde son rythme : toutes les POLL_MS tant que des lignes arrivent, puis toutes les minutes.
 async function due() {
   if (busy) return false; // un passage en cours : le coup d'œil attend le suivant
+  looks.hidden = false;
   if (state.failure) {
     if (Date.now() < retryAt) return false;
     settled.clear(); // ce que Grist a signalé depuis l'échec n'a pas été relu : tout l'est
@@ -223,6 +227,27 @@ async function due() {
   }
   if (elapsed >= QUIET_MS || looks.again || (watch.pull && steady)) return true;
   return withoutCompare(steady, now);
+}
+
+// Onglet en arrière-plan : la page reste en secours. Une fois par HIDDEN_MS, elle demande à Grist la plus récente ligne ouverte de
+// chaque journal (une ligne), toujours patiente (voir patientFor) : elle ne passe que si une ligne reçue attend depuis TAKEOVER_MS
+// (WAIT_MS pour une version dépliée) sans qu'une page visible s'en soit chargée, et son passage ne laisse alors le pas à personne.
+// Ni passage de routine, ni lien public, ni écran à refaire : personne ne la regarde. Sans réponse de Grist, ou avec un port qui ne
+// sait pas lire quelques lignes, elle ne fait rien (comme avant la 5.10.0). Le navigateur peut ralentir ou endormir un onglet caché :
+// ce secours n'est pas une promesse.
+async function dueHidden() {
+  const now = Date.now();
+  if (busy || now - looks.hiddenAt < HIDDEN_MS) return false;
+  looks.hiddenAt = now;
+  looks.hidden = true;
+  if (state.failure) {
+    if (now < retryAt) return false;
+    settled.clear();
+    return true;
+  }
+  if (!watch.journals.length) return false;
+  const verdicts = await Promise.all(watch.journals.map(journal => glance(journal, false)));
+  return verdicts.includes('work');
 }
 
 // Coup d'œil sur un journal (voir openVerdict, rhythm.js) : la plus récente de ses lignes ouvertes, une seule ligne demandée à Grist.

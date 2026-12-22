@@ -408,7 +408,26 @@
 //         changement est remis après coup (1,5 s à 10 s) ; il ne l'est pas si la page se ferme avant la relecture, ni si l'écriture de
 //         l'autre poste arrive après la dernière relecture. Port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro`
 //         inchangés (`formulas-golden` vert).
-export const ENGINE_VERSION = '5.9.0';
+// 5.10.0 (22 décembre 2026, audit externe, lot 4 : savoir sans ouvrir le widget si les tables sont à jour) :
+//         (1) **Table d'état des réceptions, sur demande** (`logic/status-table.js`, `target/status-table.js` : `statusKind`, `createStatusTable`,
+//         `syncStatusTable`, `removeStatusTable`) : une table `<préfixe>Synchro_Etat` dans le document qui reçoit, une ligne par réception
+//         alimentée par un webhook, que **Grist calcule lui-même** à chaque arrivée dans le journal, page du widget fermée : lignes en
+//         attente (`lookupRecords(Sync_Applique=False)`), état (« À jour », « En attente de recopie », « Journal introuvable »), date du
+//         dernier envoi arrivé et de la dernière recopie (formule de déclenchement sur les deux comptes, heure lue par `time.time()` et non
+//         `NOW()`, que Grist recalculerait toutes les heures). Jamais créée d'office, jamais reprise si une table de ce nom n'est pas celle
+//         du moteur (`statusTableForeign`), retirée avec sa page. Les formules nomment les journaux en clair (comme celles de `Synchro`) :
+//         `syncStatusTable(schema)` les remet d'accord, avec les lignes, quand les réceptions changent (à appeler à l'affichage complet de
+//         l'écran, pas à chaque redessin). Libellés et états écrits dans le document dans la langue de la personne qui crée la table :
+//         textes `status.col.*`, `status.ok`, `status.waiting`, `status.lost`, `status.page`, `status.format.date`, `status.format.time`,
+//         demandés au port (`port.text`). Mesuré (journal de 5 000 lignes, vrai Grist 1.7.23) : une arrivée 11 ms sans la table, 12 ms avec.
+//         (2) **Page en arrière-plan, en secours** (`dueHidden`, `HIDDEN_MS` 60 s) : une page cachée ne recopiait rien ; elle demande
+//         maintenant une fois par minute la plus récente ligne ouverte de chaque journal (une ligne, `pickRows`), toujours patiente : elle ne
+//         passe que si une ligne reçue attend depuis `TAKEOVER_MS` (`WAIT_MS` pour une version dépliée) sans qu'une page visible s'en soit
+//         chargée. Ni passage de routine, ni lien public, ni écran refait. Sans `pickRows` dans le port : rien, comme avant. Le navigateur
+//         peut endormir un onglet caché : un secours, pas une promesse.
+//         Rien n'est écrit dans un document sans le geste de créer la table. Port, tables d'avant, codes (`CODE_FORMAT` 2) et texte des
+//         formules de `Synchro` inchangés (`formulas-golden` vert).
+export const ENGINE_VERSION = '5.10.0';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

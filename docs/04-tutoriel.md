@@ -416,9 +416,27 @@ se met à jour un peu après (une minute au plus, ou à la fin d'une série d'en
 suivent sans pause). Si ce poste ferme la page, un autre prend la suite en une minute environ.
 Aucune ligne n'arrive en double.
 
+**Onglet en arrière-plan.** Si la page du widget reste dans un onglet que vous ne regardez pas,
+elle reste en secours : une fois par minute, elle vérifie qu'aucun envoi n'attend et recopie ce
+qu'aucune page visible n'a pris (une à deux minutes après l'arrivée). Un navigateur peut endormir
+un onglet caché depuis longtemps : rien n'est perdu, la recopie reprend quand l'onglet revient à
+l'écran.
+
+**Voir l'état sans ouvrir le widget.** En bas de l'onglet Recevoir, « Créer la table d'état » ajoute
+au document une table `Synchro_Etat` et sa page « État des réceptions », que Grist calcule lui-même,
+même page du widget fermée. Une ligne par réception : « À jour » quand tout ce qui est arrivé est
+recopié, « En attente de recopie » sinon (ouvrir la page du widget suffit), avec la date du dernier
+envoi arrivé et celle de la dernière recopie. Une SOURCE qui n'envoie plus se voit à une date
+ancienne. Vous pouvez afficher cette table sur la page d'une table reçue (« Ajouter un widget à la
+page », « Table », données `Synchro_Etat`). Toute personne qui lit le document la voit : le nom de
+la réception, ses tables, des nombres et des dates, aucune donnée reçue. « Retirer la table d'état »
+l'efface, avec sa page. Elle n'existe pas pour une réception par lien public (rien n'y arrive page
+fermée).
+
 ![Synchro à jour et historique](images/14-cible-historique.png)
 
-La carte montre le propriétaire des données, chaque table reçue avec sa destination et son dernier
+La carte dit d'abord si vos tables sont à jour (« Vos tables sont à jour. Dernier envoi arrivé :
+… ») : tout ce qui est arrivé est recopié, sans rien à valider ni à attendre. Elle montre ensuite le propriétaire des données, chaque table reçue avec sa destination et son dernier
 passage, et l'historique, replié : depuis votre dernière visite, par table, le nombre de lignes
 ajoutées, modifiées et supprimées, puis les lignes elles-mêmes (20 au plus par table), avec leur
 numéro de ligne dans votre table et nommées par la colonne de votre choix. Chaque ligne s'ouvre au

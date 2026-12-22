@@ -494,6 +494,13 @@ lien public en lecture seule, requêtes anonymes et navigateur sans compte ; son
   colonnes, tables refusées, fichiers attendus, secret, clés
   publiques des deux côtés) dans les
   options de `Synchro_Ids`, le formulaire de réception sur sa page, et la règle des journaux.
+- **Table d'état** (0.32, sur demande seulement, jamais d'office) : `Synchro_Etat`, une ligne par réception, que Grist calcule
+  lui-même. **Toute personne qui lit le document la voit**, lien public compris : le nom de la réception (celui de
+  l'export), les tables qui reçoivent, le nombre de lignes en attente, la date du dernier envoi arrivé et de la dernière
+  recopie. Aucune donnée reçue, aucune clé, aucun nom de personne ; la fenêtre de création le dit, et « Retirer la table
+  d'état » l'efface avec sa page. Ses formules lisent le journal, qu'une règle réserve aux éditeurs : Grist calcule une
+  formule sans les règles d'accès, c'est donc par choix que ces quatre informations deviennent lisibles. Qui détient la clé
+  du formulaire peut faire monter le nombre de lignes en attente et la date d'arrivée (il pouvait déjà déposer des lignes).
 - Les deux notes (SOURCE, journal) portent depuis la 0.31.9 une clé `ecrit` : les marques des huit dernières écritures
   qui comptent (huit caractères hexadécimaux tirés au hasard chacune), ni secret ni donnée. Elles servent à remettre un
   choix qu'un autre poste a effacé en écrivant la note au même instant.
@@ -507,7 +514,8 @@ lien public en lecture seule, requêtes anonymes et navigateur sans compte ; son
     widget à la page de la table reçue » de la carte d'une réception (0.20, après une fenêtre qui le dit), une section
     « Personnalisée » du widget lui-même sur la page d'une table reçue : même adresse que le widget qui tourne, **sans
     l'accès accordé** (le niveau `access` de la section reste à `none` : Grist demande l'accès complet à la personne, dans
-    son panneau de droite ; le widget ne se le donne jamais), une seule fois par page ;
+    son panneau de droite ; le widget ne se le donne jamais), une seule fois par page ; et, sur le bouton « Créer la table
+    d'état » en bas de l'onglet Recevoir (0.32, après une fenêtre qui le dit), la table `Synchro_Etat` et sa page ;
   - *modifier* : la formule ou le déclenchement des colonnes que le widget a créées (`MajLe`, `RecalculLe`, colonnes
     de `Synchro`), et, à la CIBLE, le type d'une colonne qu'il a créée et qui est encore vide (Référence conservée), ou, sur le
     clic d'un propriétaire après confirmation (« Refaire les références », 0.27), celui d'une colonne qu'il a créée et que la SOURCE
