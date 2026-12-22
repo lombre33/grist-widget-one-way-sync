@@ -9,6 +9,7 @@
 // un widget dont `refreshTarget` ou `refreshSource` échoue une fois (BOOM=1, posé d'office par ces cas).
 import { createHarness, log, sleep } from './harness.mjs';
 import { columnsOf, makeRow } from './data.mjs';
+import { openMore } from './shared.mjs';
 
 const wanted = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const boom = (wanted || []).some(name => /^boucle/.test(name)) || process.env.BOOM === '1';
@@ -231,6 +232,7 @@ const cases = {
     await view.widget().getByRole('tab', { name: 'Recevoir' }).click({ timeout: 20000 });
     await sleep(8000);
     log(`[editeurSansStructure] carte vue par l'éditeur : ${cut(await view.text())}`);
+    await openMore(view.widget());
     await view.button('Arrêter la réception').click({ timeout: 20000 }).catch(e => log(`[editeurSansStructure] bouton introuvable : ${e.message.split('\n')[0]}`));
     await view.dialogButton('Arrêter la réception').click({ timeout: 20000 }).catch(e => log(`[editeurSansStructure] bouton de confirmation introuvable : ${e.message.split('\n')[0]}`));
     await sleep(8000);

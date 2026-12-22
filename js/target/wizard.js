@@ -29,7 +29,7 @@ const flowOf = note => (note.mode === 'echange' ? 'echange' : 'reponse');
 // repart par le même chemin (étape Réponse).
 export function receiveWizard(group, onClose, offered = '') {
   const steps = ['recv.step.code', 'recv.step.dest', 'recv.step.link', 'recv.step.reply'].map(k => t(k));
-  const ctx = { steps, onClose, offered, viaTab: Boolean(offered), wizard: openWizard({ title: t('recv.new'), steps, onClose }) };
+  const ctx = { steps, onClose, offered, viaTab: Boolean(offered), wizard: openWizard({ title: t('recv.new'), steps, onClose, place: 'target' }) };
   return ctx.wizard.start(() => (group ? showLink(ctx, group) : showCode(ctx)));
 }
 
@@ -182,7 +182,7 @@ async function showLink(ctx, group, intro = null) {
   const where = await formWhere(group.journal);
   const made = ctx.made && ctx.made.journal === group.journal ? ctx.made : null;
   ctx.wizard.show(STEP.link, [intro, el('p', {}, t('recv.link.help', { where, n: group.note.tables.length })),
-    ...linkFigures(), input, report, roleGuide({ you: 'target', mode: flowOf(group.note), current: 2 })],
+    message('info', t('recv.link.leave')), ...linkFigures(), input, report, roleGuide({ you: 'target', mode: flowOf(group.note), current: 2 })],
   [made ? back(() => run(null, report, () => undoCreate(ctx, made))) : null, laterButton(),
     { label: t('recv.link.check'), kind: 'btn-primary', onClick: () => run(null, report, () => showReply(ctx, group, input.value)) }].filter(Boolean));
 }
@@ -211,6 +211,7 @@ async function showReply(ctx, { journal, note }, link) {
   ctx.wizard.show(STEP.reply, [message('ok', t('recv.link.ok')), el('p', {}, t('recv.reply.help')), codeField(code),
     controlLine(t('recv.reply.code'), control), onTab,
     handoffButton('source', flow, 3, code),
+    message('info', t('recv.keepOpen'), t('recv.keepOpen.title')),
     stepHelp(['t-reply', 's-reply', 's-load', 't-daily']), roleGuide({ you: 'target', mode: flow, current: 3 })],
   [back(() => showLink(ctx, { journal, note })), ...closeButtons()]);
 }

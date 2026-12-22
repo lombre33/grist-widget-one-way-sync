@@ -48,6 +48,13 @@ function section(s, number) {
     s.images.length ? el('div', { class: 'tuto-shots' }, s.images.map(figure)) : null);
 }
 
+// Les mots du widget, repliés en tête du tutoriel : chaque mot est juste là où l'écran l'emploie, mais rien ne disait
+// qu'« export » et « réception » nomment le même partage vu de chaque côté.
+const WORDS = ['source', 'target', 'export', 'recipient', 'invitation', 'reception', 'journal', 'link', 'webhook'];
+const lexicon = () => el('details', { class: 'guide lexicon' }, el('summary', {}, t('lex.title')),
+  el('p', {}, t('lex.same')),
+  el('dl', {}, WORDS.flatMap(word => [el('dt', {}, t(`lex.${word}.term`)), el('dd', {}, t(`lex.${word}.def`))])));
+
 // Onglet Tutoriel : tout le parcours, filtrable par rôle.
 export function tutorialView(address) {
   const sections = SECTIONS.map((s, i) => section(s, i + 1));
@@ -60,6 +67,7 @@ export function tutorialView(address) {
   return el('div', { class: 'tuto' },
     el('h2', { class: 'home-title' }, t('tuto.title')),
     el('p', { class: 'muted' }, t('tuto.intro')),
+    lexicon(),
     el('div', { class: 'tuto-filter', role: 'group', 'aria-label': t('tuto.filter') }, buttons),
     sections,
     address);

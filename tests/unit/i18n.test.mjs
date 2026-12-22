@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { format } from '../../js/i18n.js';
+import { format, tParts } from '../../js/i18n.js';
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const fr = JSON.parse(read('i18n/fr.json'));
@@ -12,7 +12,7 @@ const en = JSON.parse(read('i18n/en.json'));
 const jsFiles = readdirSync(new URL('../../js', import.meta.url), { recursive: true }).filter(f => f.endsWith('.js'));
 const code = [...jsFiles.map(f => read(`js/${f}`)), read('index.html')].join('\n');
 // Familles de clés que le code compose (`t(`send.status.${key}`)`, `error.${e.message}`).
-const DYNAMIC = ['type.', 'send.op.', 'send.filter.mode.', 'guide.role.', 'guide.handoff.', 'send.status.', 'recv.status.', 'recv.history.', 'error.', 'send.rules.', 'send.refusal.', 'recv.review.', 'recv.gap.', 'send.history.', 'send.flow.', 'send.lost.', 'send.el.', 'send.formulas.', 'send.refs.note.', 'recv.restyle.', 'recv.formulas.', 'common.size.', 'diag.pass.', 'diag.access.', 'diag.mode.', 'diag.l.', 'news.', 'recv.fit.'];
+const DYNAMIC = ['wizard.', 'lex.', 'type.', 'send.op.', 'send.filter.mode.', 'guide.role.', 'guide.handoff.', 'send.status.', 'recv.status.', 'recv.history.', 'error.', 'send.rules.', 'send.refusal.', 'recv.review.', 'recv.gap.', 'send.history.', 'send.flow.', 'send.lost.', 'send.el.', 'send.formulas.', 'send.refs.note.', 'recv.restyle.', 'recv.formulas.', 'common.size.', 'diag.pass.', 'diag.access.', 'diag.mode.', 'diag.l.', 'news.', 'recv.fit.'];
 const placeholders = text => [...new Set([...text.matchAll(/\{(\w+)(?:\|[^}]*)?\}/g)].map(m => m[1]))].sort();
 
 test('les deux langues ont les mêmes clés et les mêmes valeurs à insérer', () => {
@@ -94,4 +94,29 @@ test('toute image et tout lien des README et de la documentation existent', () =
       .map(path => `${page} : ${path}`);
   });
   assert.deepEqual(missing, []);
+});
+
+// « ¶ » : la coupure d'un texte long d'une carte (l'essentiel, puis « En savoir plus », voir `brief` de ui.js).
+test('texte coupé en deux : même coupure dans les deux langues, l\'essentiel reste court, `format` rend le texte entier', () => {
+  const cut = Object.keys(fr).filter(key => fr[key].includes('¶'));
+  assert.ok(cut.length >= 10, 'des textes sont coupés');
+  for (const key of cut) {
+    assert.equal(fr[key].split('¶').length, 2, `${key} : une seule coupure`);
+    assert.equal(en[key].split('¶').length, 2, `${key} : coupé aussi en anglais`);
+    for (const text of [fr[key], en[key]]) {
+      const [lead, rest] = text.split('¶').map(part => part.trim());
+      assert.ok(lead.length >= 40 && lead.length <= 340, `${key} : l'essentiel fait ${lead.length} caractères`);
+      assert.ok(rest.length >= 40, `${key} : le reste ne vaut pas un clic`);
+    }
+    assert.ok(!format('fr', key).includes('¶') && !format('en', key).includes('¶'), `${key} : le signe ne se montre jamais`);
+    assert.ok(!/ {2}/.test(format('fr', key)), `${key} : pas de double espace à la coupure`);
+  }
+  for (const key of Object.keys(en)) assert.ok(en[key].includes('¶') === fr[key].includes('¶'), `${key} : coupé dans une seule langue`);
+});
+
+test('texte coupé en deux : la coupure est celle du texte, jamais celle d\'une valeur', () => {
+  const [lead, rest, ...more] = tParts('recv.late', { table: 'A ¶ B', late: 1, min: 10 });
+  assert.equal(more.length, 0);
+  assert.ok(lead.includes('A ¶ B') && rest.length > 40);
+  assert.deepEqual(tParts('recv.clock.late', { lag: '2 min' }).length, 1, 'un texte sans coupure tient en un morceau');
 });

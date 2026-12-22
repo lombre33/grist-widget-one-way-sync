@@ -8,6 +8,7 @@
 // La fenêtre du navigateur est très haute (1100 × 2000) pour que chaque fenêtre du widget tienne en entier, sans défilement.
 import { mkdir } from 'node:fs/promises';
 import { createHarness, log, sleep } from '../harness.mjs';
+import { openMore } from '../shared.mjs';
 
 const OUT = process.env.OUT || '/tmp/audit-ui';
 const LANG = process.env.LANG_UI || 'fr';
@@ -271,6 +272,7 @@ try {
   });
   for (const [name, action] of [['r09-options', /^Options$/], ['r10-reprendre-depuis-la-source', /Reprendre depuis la SOURCE|Take again from the SOURCE/], ['r11-confirm-effacer-historique', /Effacer l.historique|Clear the history/], ['r12-confirm-arreter', /Arrêter la réception|Stop receiving/]]) {
     await attempt(name, async () => {
+      await openMore(dv.widget());
       await dv.widget().locator('main button').filter({ hasText: action }).first().click({ timeout: 5000 });
       await snap(dv, name);
       await dv.page.keyboard.press('Escape');

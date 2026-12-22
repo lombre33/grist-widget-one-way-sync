@@ -50,7 +50,7 @@ export async function recipientWizard(exp, pending, onClose, started = null) {
   const keys = renf ? ['send.step.invitation', 'send.step.reply', 'send.renf.step.control'] : ['send.step.options', 'send.step.invitation', 'send.step.reply', 'send.step.load'];
   const steps = keys.map(k => t(k));
   const title = renf ? t('send.renf.title', { name: exp.name }) : t('send.person.title', { name: exp.name });
-  const ctx = { exp, steps, onClose, renf, codes: new Map(), wizard: openWizard({ title, steps, onClose }) };
+  const ctx = { exp, steps, onClose, renf, codes: new Map(), wizard: openWizard({ title, steps, onClose, place: 'source' }) };
   return ctx.wizard.start(() => {
     if (started) return showInvitation(ctx, started.entry, started.secret);
     if (!pending) return showOptions(ctx);
@@ -287,13 +287,17 @@ async function showControl({ exp, wizard, onClose }, inv) {
   return null;
 }
 
+// « Branché », et ce qu'il faut avoir compris en sortant de la mise en place : ce qui part seul, et la page à garder ouverte
+// chez le destinataire (dit une fois, en clair, ici ; la carte ne le dit qu'en petit).
+const connected = () => [message('ok', t('send.connected')), message('info', t('send.keepOpen'), t('send.keepOpen.title'))];
+
 // 4. Envoi : le branchement n'envoie que les modifications à venir ; proposer l'existant. La
 // fenêtre se ferme pendant l'envoi, qui continue (voir resendTables) : l'onglet se redessine à la fin.
 async function showLoad({ exp, wizard, onClose }) {
   const { total, est, count } = await loadPlan(exp);
   const report = el('div', { class: 'report' });
   if (!total) {
-    wizard.show(STEP.load, [message('ok', t('send.connected')), el('p', {}, t('send.load.empty'))], closeButtons());
+    wizard.show(STEP.load, [...connected(), el('p', {}, t('send.load.empty'))], closeButtons());
     return;
   }
   const send = async () => {
@@ -305,6 +309,6 @@ async function showLoad({ exp, wizard, onClose }) {
   };
   const intro = count ? [el('p', {}, t('send.load.body', { n: count })), ...(est ? estimateLines(est) : [])]
     : [message('warn', t('send.load.nothing', { n: total }))];
-  wizard.show(STEP.load, [message('ok', t('send.connected')), ...intro, report],
+  wizard.show(STEP.load, [...connected(), ...intro, report],
     [later, { label: t('send.load.ok'), kind: 'btn-primary', onClick: () => run(null, report, send) }]);
 }

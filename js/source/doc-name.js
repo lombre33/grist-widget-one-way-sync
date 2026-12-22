@@ -19,7 +19,11 @@ const NOTES = {
 export async function docNameField(initial) {
   const here = await docIdentity().catch(() => null);
   const note = el('p', { role: 'status', hidden: true });
-  const input = el('input', { type: 'text', class: 'input', id: 'gristsync-doc-name', maxlength: 2000, autocomplete: 'off', value: initial });
+  const hint = el('p', { class: 'muted small', id: 'gristsync-doc-name-hint' }, t('send.docName.hint'));
+  const input = el('input', {
+    type: 'text', class: 'input', id: 'gristsync-doc-name', maxlength: 2000, autocomplete: 'off', value: initial,
+    placeholder: t('send.docName.example'), 'aria-describedby': 'gristsync-doc-name-hint',
+  });
   const read = () => {
     const { kind, name } = docNameFrom(input.value, here);
     if (kind === 'typed') return name;
@@ -35,6 +39,6 @@ export async function docNameField(initial) {
     if (docNameFrom(input.value, here).kind !== 'typed') read();
     else note.hidden = true;
   });
-  const node = el('div', { class: 'form' }, withHelp(el('label', { for: 'gristsync-doc-name' }, t('send.docName')), t('send.docName.help')), input, note);
+  const node = el('div', { class: 'form' }, withHelp(el('label', { for: 'gristsync-doc-name' }, t('send.docName')), t('send.docName.help')), input, hint, note);
   return { node, value: () => docNameFrom(input.value, here).name };
 }

@@ -185,11 +185,11 @@
     "text": {
       "fr": [
         "Ouvrir la page du formulaire, en bas de la liste des pages, puis dans sa carte : Partager, Copier le lien. Coller ce lien dans le widget, Tester le lien : le widget vérifie qu’il écrit bien dans le journal de cette réception. Il sert pour toutes les tables de l’export, et pour celles qui s’y ajouteront.",
-        "Ce lien est un droit d’écriture dans votre journal : ne le diffusez pas ailleurs. Chaque réception a le sien."
+        "Ce lien est un droit d’écriture dans votre journal : ne le diffusez pas ailleurs. Chaque réception a le sien. Pour le copier, vous quittez la page du widget : rien n’est perdu, la fenêtre se rouvre à cette étape à votre retour."
       ],
       "en": [
         "Open the form’s page, at the bottom of the page list, then in its card: Share, Copy link. Paste it in the widget, Test the link: the widget checks that it writes into this reception’s journal. It works for every table of the export, and those added later.",
-        "This link is a write right into your journal: do not share it elsewhere. Each reception has its own."
+        "This link is a write right into your journal: do not share it elsewhere. Each reception has its own. To copy it, you leave the widget page: nothing is lost, the window reopens at this step when you come back."
       ]
     },
     "images": ["img/aide-partager.png", "img/aide-copier.png", "09-cible-lien"]
@@ -239,10 +239,10 @@
     },
     "text": {
       "fr": [
-        "Le branchement n’envoie que les changements à venir : Envoyer pousse les lignes déjà là."
+        "Le branchement n’envoie que les changements à venir : Envoyer pousse les lignes déjà là. À retenir : vos changements partent seuls, même page fermée, mais chez le destinataire ils ne sont recopiés dans ses tables que lorsque la page de son widget est ouverte."
       ],
       "en": [
-        "Connecting only sends future changes: Send pushes the rows already there."
+        "Connecting only sends future changes: Send pushes the rows already there. Remember: your changes go out on their own, even with the page closed, but on the recipient’s side they are only copied into their tables while their widget’s page is open."
       ]
     },
     "images": ["12-source-envoi"]
@@ -283,12 +283,12 @@
       "fr": [
         "Chaque changement de la SOURCE arrive dans le journal en une seconde environ, même page fermée. La recopie dans vos tables se fait quand un éditeur ouvre la page du widget (même replié), puis dès que quelque chose change (le widget le demande à Grist toutes les 10 secondes).",
         "L’historique montre, par table, les lignes ajoutées, modifiées et supprimées depuis votre dernière visite, avec leur numéro de ligne et nommées par la colonne de votre choix. Il est replié, comme chacune de ses lignes, qui s’ouvre au clic sur ses valeurs avant et après. Une colonne ajoutée à l’export par la SOURCE y est annoncée.",
-        "Une valeur, une ligne ou une colonne modifiée ou supprimée à la main reste ainsi jusqu’à la prochaine modification de la même ligne dans la SOURCE ; d’ici là, la carte la signale une dizaine de secondes après, avec la valeur d’ici et celle de la SOURCE, et « Corriger » remet l’état exact de la SOURCE. Arrêter la réception efface le journal et garde vos tables."
+        "Une valeur, une ligne ou une colonne modifiée ou supprimée à la main reste ainsi jusqu’à la prochaine modification de la même ligne dans la SOURCE ; d’ici là, la carte la signale une dizaine de secondes après, avec la valeur d’ici et celle de la SOURCE, et « Corriger » remet l’état exact de la SOURCE. Arrêter la réception efface le journal et garde vos tables. Les boutons qui servent rarement (Refaire le lien, Effacer l’historique, Copier l’état pour la SOURCE, Arrêter la réception) sont sous « Plus d’actions »."
       ],
       "en": [
         "Each SOURCE change reaches the journal in about a second, even with the page closed. Copying into your tables happens when an editor opens the widget page (even collapsed), then as soon as something changes (the widget asks Grist every 10 seconds).",
         "The history shows, per table, the rows added, changed and deleted since your last visit, with their row number and named by the column of your choice. It is collapsed, like each of its rows, which opens on click on its values before and after. A column added to the export by the SOURCE is announced there.",
-        "A value, a row or a column changed or deleted by hand stays that way until the same row changes again in the SOURCE; until then, the card flags it about ten seconds later, with the value here and the SOURCE value, and “Fix” puts the exact SOURCE state back. Stop receiving deletes the journal and keeps your tables."
+        "A value, a row or a column changed or deleted by hand stays that way until the same row changes again in the SOURCE; until then, the card flags it about ten seconds later, with the value here and the SOURCE value, and “Fix” puts the exact SOURCE state back. Stop receiving deletes the journal and keeps your tables. The rarely used buttons (Redo the link, Clear the history, Copy the status for the SOURCE, Stop receiving) are under “More actions”."
       ]
     },
     "images": ["14-cible-historique"]
@@ -433,12 +433,12 @@
     "text": {
       "fr": [
         "Historique des envois : sur la carte de l’export (replié), les destinataires ajoutés, les envois et renvois, rattrapages, pauses, révocations et modifications. Les envois ordinaires (une ligne ajoutée ou modifiée) partent de Grist sans le widget : ils ne sont pas listés un par un. La première ligne donne l’heure du dernier d’entre eux, d’après Grist, et se met à jour toute seule page ouverte ; l’état de chaque destinataire dit s’ils réussissent.",
-        "Effacer l’historique : un bouton sur la carte de chaque export (SOURCE) et de chaque réception (CIBLE, propriétaires), après confirmation. Côté CIBLE, il vide du journal l’avant des modifications et les valeurs des lignes supprimées dans la SOURCE, et l’historique de la carte repart de zéro ; vos lignes ne changent pas et la synchronisation continue. Cela ne se défait pas, mais l’historique de Grist (Ctrl+Z, « Historique du document ») n’est pas touché.",
+        "Effacer l’historique : un bouton sur la carte de chaque export (SOURCE) et de chaque réception (CIBLE, propriétaires, sous « Plus d’actions »), après confirmation. Côté CIBLE, il vide du journal l’avant des modifications et les valeurs des lignes supprimées dans la SOURCE, et l’historique de la carte repart de zéro ; vos lignes ne changent pas et la synchronisation continue. Cela ne se défait pas, mais l’historique de Grist (Ctrl+Z, « Historique du document ») n’est pas touché.",
         "Réglages, Copier le diagnostic : version, état des exports et des réceptions, erreurs récentes, sans donnée de vos tables, courriel, code ni lien, à joindre à un message d’aide."
       ],
       "en": [
         "Send history: on the export card (collapsed), recipients added, sends and resends, catch-ups, pauses, revocations and edits. Ordinary sends (a row added or changed) leave Grist without the widget: they are not listed one by one. The first line gives the time of the last one, according to Grist, and updates by itself while the page is open; each recipient’s status says whether they succeed.",
-        "Clear the history: a button on each export’s card (SOURCE) and each reception’s card (TARGET, owners), after confirmation. On the TARGET side, it empties from the journal the before-values of changes and the values of rows deleted in the SOURCE, and the card’s history starts again from zero; your rows do not change and syncing goes on. It cannot be undone, but Grist’s own history (Ctrl+Z, “Document history”) is not touched.",
+        "Clear the history: a button on each export’s card (SOURCE) and each reception’s card (TARGET, owners, under “More actions”), after confirmation. On the TARGET side, it empties from the journal the before-values of changes and the values of rows deleted in the SOURCE, and the card’s history starts again from zero; your rows do not change and syncing goes on. It cannot be undone, but Grist’s own history (Ctrl+Z, “Document history”) is not touched.",
         "Settings, Copy the diagnostic: version, state of the exports and receptions, recent errors, with no table data, email, code or link, to attach to a help message."
       ]
     },
@@ -547,7 +547,7 @@
         "Ligne d’un destinataire en rouge : la CIBLE a arrêté la réception, coupé ou dépublié son formulaire. Révoquer cette personne, puis l’inviter de nouveau ; dans la CIBLE, la même réception reprend.",
         "Tous les envois du document SOURCE sont en retard : un envoi en échec bloque la file. Débloquer la file.",
         "Des lignes ne sont pas arrivées : ouvrir la page du widget dans la SOURCE (un gros changement y finit de partir seul), sinon Tout renvoyer.",
-        "Des lignes manquent dans la CIBLE alors que la SOURCE dit avoir envoyé : sur la carte de la réception, « Dernier envoi arrivé » dit si quelque chose est arrivé, et « envois arrivés pas encore recopiés » si la recopie attend (page fermée, cachée, ou un autre onglet du même navigateur qui avance seul). « Copier l’état pour la SOURCE » donne à la personne qui envoie de quoi comprendre, sans code, lien ni valeur de vos tables.",
+        "Des lignes manquent dans la CIBLE alors que la SOURCE dit avoir envoyé : sur la carte de la réception, « Dernier envoi arrivé » dit si quelque chose est arrivé, et « envois arrivés pas encore recopiés » si la recopie attend (page fermée, cachée, ou un autre onglet du même navigateur qui avance seul). « Copier l’état pour la SOURCE », sous « Plus d’actions », donne à la personne qui envoie de quoi comprendre, sans code, lien ni valeur de vos tables.",
         "Au branchement, « Grist 1.7.11 ou plus récent » : l’instance ne sait pas filtrer un webhook par export.",
         "Au branchement, « cette instance n’autorise pas les webhooks vers sa propre adresse » : Grist n’envoie un webhook qu’aux adresses que l’administrateur de l’instance autorise. Sur grist.numerique.gouv.fr, rien à faire : les webhooks y sont limités à l’instance. Sur une autre instance, écrire à son administrateur pour faire ajouter l’adresse de l’instance à la liste des domaines autorisés (réglage ALLOWED_WEBHOOK_DOMAINS).",
         "Des lignes en double après un rattachement (« Rattachement par … : à vérifier » sur la carte) : la ligne de la SOURCE est arrivée avec une valeur vide ou différente (colonne de formule) puis corrigée, ou plusieurs lignes de la SOURCE ont la même valeur. Cliquer sur « Fusionner les doublons » : votre ligne garde ses colonnes, avec la clé et les valeurs reçues (Ctrl+Z dans Grist annule). Pour des valeurs qui se répètent, rattacher par une colonne aux valeurs uniques.",
@@ -568,7 +568,7 @@
         "Red recipient line: the TARGET stopped receiving, cut or unpublished its form. Revoke this person, then invite them again; in the TARGET, the same reception resumes.",
         "All deliveries of the SOURCE document are late: a failed delivery blocks the queue. Unblock the queue.",
         "Rows did not arrive: open the widget page in the SOURCE (a big change finishes leaving there on its own), otherwise Resend all.",
-        "Rows are missing in the TARGET although the SOURCE says it sent them: on the reception card, “Last delivery arrived” says whether anything arrived, and “deliveries that arrived are not copied into the tables yet” says the copy is waiting (page closed, hidden, or another tab of the same browser moving on its own). “Copy the status for the SOURCE” gives the sender what they need, with no code, link or value from your tables.",
+        "Rows are missing in the TARGET although the SOURCE says it sent them: on the reception card, “Last delivery arrived” says whether anything arrived, and “deliveries that arrived are not copied into the tables yet” says the copy is waiting (page closed, hidden, or another tab of the same browser moving on its own). “Copy the status for the SOURCE”, under “More actions”, gives the sender what they need, with no code, link or value from your tables.",
         "On connecting, “Grist 1.7.11 or later”: the instance cannot filter a webhook by export.",
         "On connecting, “this instance does not allow webhooks to its own address”: Grist only sends a webhook to addresses the instance administrator allows. On grist.numerique.gouv.fr, nothing to do: webhooks there are limited to the instance. On another instance, write to its administrator and ask for the instance’s address to be added to the list of allowed webhook domains (ALLOWED_WEBHOOK_DOMAINS setting).",
         "Duplicate rows after matching (“Matching by … : to check” on the card): the SOURCE row arrived with an empty or different value (formula column) and was corrected afterwards, or several SOURCE rows share the same value. Click “Merge duplicates”: your row keeps its columns, with the key and values received (Ctrl+Z in Grist undoes it). For repeated values, match on a column with unique values.",

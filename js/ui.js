@@ -1,10 +1,11 @@
 // Briques d'interface communes : construction d'éléments sans innerHTML (aucun texte venu du
 // document ou d'un code collé n'est interprété comme du HTML), fenêtres, confirmation, champ à
 // copier, liste avec recherche.
-import { t } from './i18n.js';
+import { t, tParts } from './i18n.js';
 import { errorText, failure, known, noteError, recentErrors } from './engine/errors.js';
 import { guarded } from './guard.js';
 import { durationParts } from './engine/logic/estimate.js';
+import { pickMove } from './pick.js';
 
 // Recherche sans accents ni majuscules : chaque mot tapé doit se trouver dans le libellé.
 const fold = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -56,6 +57,19 @@ export function notice({ tone = 'info', title = '', lines = [], body = [], actio
     lines.filter(Boolean).map(line => el('p', { class: 'small' }, line)),
     body,
     actions.length ? el('div', { class: 'card-actions' }, actions) : null);
+}
+
+// Texte long d'une carte : l'essentiel se lit d'emblée, le reste se déplie (« En savoir plus »). C'est le texte qui porte la
+// coupure (« ¶ », voir i18n.js) ; sans elle, il est rendu tel quel. Ce que la personne a déplié le reste d'un dessin à l'autre
+// (les onglets se redessinent toutes les 10 secondes) ; `id` distingue deux avis du même texte (table, destinataire).
+const unfolded = new Set();
+export function brief(key, vars = {}, id = '') {
+  const [lead, ...rest] = tParts(key, vars);
+  if (!rest.length) return lead;
+  const mark = `${key}:${id}`;
+  const keep = e => (e.currentTarget.open ? unfolded.add(mark) : unfolded.delete(mark));
+  return [lead, ' ', el('details', { class: 'more-text', open: unfolded.has(mark), ontoggle: keep },
+    el('summary', {}, t('common.more')), el('span', { class: 'more-rest' }, rest.join(' ')))];
 }
 
 // Explication d'une option, à la demande : un petit bouton « ? » à côté du libellé montre ou cache le texte juste dessous, sans
@@ -245,12 +259,15 @@ function leaveDialog(canSave) {
 // Assistant : une seule fenêtre, des étapes numérotées qui se débloquent l'une après l'autre.
 // `show(index, body, buttons)` affiche une étape ; les précédentes sont marquées faites.
 // `buttons(list)` change les boutons seuls ; `setSteps(labels)` raccourcit le parcours (lien public).
-export function openWizard({ title, steps, onClose, guard = null }) {
+export function openWizard({ title, steps, onClose, guard = null, place = '' }) {
   const stepList = el('ol', { class: 'steps' });
+  // Où l'on en est et dans quel document (`place` : 'source' ou 'target') : la mise en place se fait dans deux documents,
+  // la personne doit savoir à tout moment lequel elle a sous les yeux.
+  const where = el('p', { class: 'steps-where muted small', hidden: !place });
   const content = el('div', { class: 'form' });
   // `onClose` ne reçoit rien : Échap ferme avec `false`, qui ne doit pas arriver aux fonctions de
   // dessin (`renderSource(root = container)` dessinerait dans `false`).
-  const modal = openModal({ title, body: [stepList, content], onClose: () => onClose && onClose(), width: 720, guard });
+  const modal = openModal({ title, body: [stepList, where, content], onClose: () => onClose && onClose(), width: 720, guard });
   let shown = -1;
   return {
     close: () => modal.close(),
@@ -262,6 +279,7 @@ export function openWizard({ title, steps, onClose, guard = null }) {
       stepList.replaceChildren(...steps.map((label, i) => el('li', {
         class: i < index ? 'done' : i === index ? 'current' : 'locked', 'aria-current': i === index ? 'step' : null,
       }, el('span', { class: 'step-num', 'aria-hidden': 'true' }, i < index ? icon('check') : String(i + 1)), label)));
+      if (place) where.textContent = t(`wizard.${index < steps.length ? 'step' : 'end'}.${place}`, { n: index + 1, total: steps.length });
       content.replaceChildren(...[body].flat().filter(Boolean));
       modal.setButtons(buttons);
       if (index === shown) return; // même étape redessinée : le focus reste où il est
@@ -400,7 +418,8 @@ function fitHeight(list) {
 }
 
 // Choix d'une valeur dans une liste filtrable (tables, colonnes) : un bouton qui affiche le choix
-// et ouvre la liste sous lui. `items` : [{ value, label }]. Échap referme la liste seule.
+// et ouvre la liste sous lui. `items` : [{ value, label }]. Échap referme la liste seule ; les flèches
+// parcourent les choix (`pickMove`), Entrée prend celui qui a le focus.
 export function pickField({ items, value, label, onChange = () => {} }) {
   let current = value;
   const button = el('button', { class: 'btn pick-button', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });
@@ -427,8 +446,13 @@ export function pickField({ items, value, label, onChange = () => {} }) {
   button.addEventListener('click', () => toggle(panel.classList.contains('hidden')));
   filter.addEventListener('input', render);
   field.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !panel.classList.contains('hidden')) { e.stopPropagation(); toggle(false); }
+    const open = !panel.classList.contains('hidden');
+    if (e.key === 'Escape' && open) { e.stopPropagation(); toggle(false); }
     if (e.key === 'Enter' && e.target === filter) { e.preventDefault(); const first = list.querySelector('.pick-option'); if (first) first.click(); }
+    const to = pickMove(e.key, { open, options: [...list.querySelectorAll('.pick-option')], at: e.target, button, filter });
+    if (!to) return;
+    e.preventDefault();
+    if (to === 'open') { toggle(true); (list.querySelector('[aria-selected="true"]') || filter).focus(); } else to.focus();
   });
   field.value = () => current;
   // Remplace la liste des choix (une liste qui dépend d'un autre champ de la fenêtre). Un choix qui n'y est plus revient au premier.

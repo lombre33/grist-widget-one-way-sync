@@ -45,6 +45,7 @@ export function exportWizard(exp, onClose) {
     steps: ['send.step.tables', 'send.step.content', 'send.step.name'].map(k => t(k)),
     onClose,
     guard: { save: exp ? () => quickSave(ctx) : null },
+    place: 'source',
   });
   ctx.wizard.start(() => showTables(ctx));
 }

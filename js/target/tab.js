@@ -31,7 +31,7 @@ import { receiveWizard } from './wizard.js';
 import { reinforceKind, reinforceNotes } from './reinforce.js';
 import { structureNotes } from './structure.js';
 import { sourceLine } from './source-line.js';
-import { cancelButton, confirmDialog, copyField, durationText, el, errorText, icon, message, noteError, notice, openModal, pickField, pill, redraw, reloading, run, smallButton } from '../ui.js';
+import { brief, cancelButton, confirmDialog, copyField, durationText, el, errorText, icon, message, noteError, notice, openModal, pickField, pill, redraw, reloading, run, smallButton } from '../ui.js';
 import { roleGuide } from '../guide.js';
 import { LANG, dateText, t, timeText } from '../i18n.js';
 
@@ -98,7 +98,7 @@ export async function reinforceReceptions() {
 
 // Action d'un bouton de la carte dont l'échec se lit sur l'onglet (zone `.out`), comme les autres (Reprendre, Effacer l'historique…).
 const acting = action => e => run(e.currentTarget, container.querySelector('.out'), action);
-const button = (label, iconName, onclick, kind = '') => smallButton(label, iconName, onclick, { kind, disabled: state.readOnly });
+const button = (label, iconName, onclick, kind = '', title = null) => smallButton(label, iconName, onclick, { kind, disabled: state.readOnly, title });
 
 // Instance de CE document : le lien vers le document de la SOURCE en est refait (il ne quitte pas l'instance).
 let here = '';
@@ -295,19 +295,19 @@ async function restyleReception(group) {
 
 // L'horloge de ce poste retarde (vu par le dépliage, voir clockNotice) : ce qui arrive est recopié quand la signature le
 // permet, sinon attend dans le journal, sans rien perdre. L'avis ne parle que de ce poste : il n'est pas dans le journal.
-function clockNote(clock) {
+function clockNote(clock, journal) {
   if (!clock) return null;
   const vars = { lag: durationText(clock.late), n: clock.held };
-  return message('warn', t(clock.held ? 'recv.clock.held' : 'recv.clock.late', vars));
+  return message('warn', brief(clock.held ? 'recv.clock.held' : 'recv.clock.late', vars, journal));
 }
 
 // Les lignes qui n'arrivent pas : manquantes (envoi en morceaux), annoncées mais pas reçues ou modifiées sans que la modification soit arrivée, trop grosses, instantané trop gros.
 function gapNotes(group) {
   const { note } = group;
   return [
-    clockNote((state.results.get(group.journal) || {}).clock),
+    clockNote((state.results.get(group.journal) || {}).clock, group.journal),
     Object.entries(note.missing || {}).map(([table, n]) => message('warn', t('recv.missing', { table, n }))),
-    Object.entries((state.results.get(group.journal) || {}).tally || {}).map(([table, g]) => message('warn', t(g.late ? 'recv.late' : 'recv.tally', { table, ...g, min: TALLY_GRACE_S / 60 }))),
+    Object.entries((state.results.get(group.journal) || {}).tally || {}).map(([table, g]) => message('warn', brief(g.late ? 'recv.late' : 'recv.tally', { table, ...g, min: TALLY_GRACE_S / 60 }, tableKey(group.journal, table)))),
     Object.entries(note.big || {}).map(([table, keys]) => message('warn', t('recv.big', { table, n: keys.length }))),
     (note.tooBig || []).length ? message('warn', t('recv.tooBig', { tables: note.tooBig.join(', ') })) : null,
   ];
@@ -330,7 +330,7 @@ function linkNotes(group) {
 function arrivalNotes({ stats, waiting }) {
   if (waiting || !stats || !stats.n) return null;
   return [
-    stats.last ? el('p', { class: 'muted small' }, t('recv.arrival', { at: dateText(stats.last * 1000), n: stats.n })) : null,
+    stats.last ? el('p', { class: 'muted small', title: t('recv.arrival.count', { n: stats.n }) }, t('recv.arrival', { at: dateText(stats.last * 1000) })) : null,
     stats.raw ? message('info', t('recv.arrival.raw', { n: stats.raw })) : null,
   ];
 }
@@ -338,7 +338,7 @@ function arrivalNotes({ stats, waiting }) {
 const reportButton = () => smallButton(t('recv.action.report'), 'copy', (e) => {
   const out = e.currentTarget.closest('.card').querySelector('.report-out');
   return run(e.currentTarget, out, () => copyReport(out));
-});
+}, { title: t('recv.action.report.when') });
 
 // Copie l'état de ce document (diagnostic : sans code, lien ni valeur des tables) pour le coller dans
 // un message à la personne qui envoie. Si le presse-papiers refuse, le texte est montré à copier.
@@ -366,13 +366,30 @@ function syncCard(group) {
     note.tables.map(entry => [reviewBlock(group, entry), gapBlock(group, entry), driftBlock(group, entry), matchBlock(group, entry), linksBlock(group, entry)]),
     group.waiting ? null : history(group),
     el('div', { class: 'report-out' }),
-    el('div', { class: 'card-actions' },
-      group.public || note.retour ? null : linkButton(group),
-      group.public || note.mode === 'echange' ? null : button(t('recv.action.options'), 'settings', () => optionsDialog(group, group.owner, renderTarget)),
-      group.waiting || note.mode === 'echange' || !sentKinds(group).length ? null : button(t('recv.action.restyle'), 'column', e => run(e.currentTarget, container.querySelector('.out'), () => restyleReception(group))),
-      group.waiting || !group.owner ? null : button(t('recv.action.clean'), 'trash', e => run(e.currentTarget, container.querySelector('.out'), () => cleanReception(group))),
-      group.waiting ? null : reportButton(),
-      button(t('recv.action.stop'), 'stop', acting(() => stopReceiving(group)), 'btn-danger-text')));
+    cardActions(group));
+}
+
+// Boutons d'une réception. Ceux de tous les jours restent sur la carte ; ceux qui servent rarement (refaire le lien, effacer
+// l'historique, copier l'état, arrêter) sont sous « Plus d'actions », qui reste ouvert d'un dessin à l'autre (`opened`). Tant que
+// la réception attend son lien, « Continuer » est le geste à faire : il est sur la carte. Un seul bouton rare reste sur la carte.
+function cardActions(group) {
+  const { note } = group;
+  const linked = group.public || note.retour ? null : linkButton(group);
+  const usual = [
+    group.waiting ? linked : null,
+    group.public || note.mode === 'echange' ? null : button(t('recv.action.options'), 'settings', () => optionsDialog(group, group.owner, renderTarget)),
+    group.waiting || note.mode === 'echange' || !sentKinds(group).length ? null : button(t('recv.action.restyle'), 'column', e => run(e.currentTarget, container.querySelector('.out'), () => restyleReception(group))),
+  ];
+  const rare = [
+    group.waiting ? null : linked,
+    group.waiting || !group.owner ? null : button(t('recv.action.clean'), 'trash', e => run(e.currentTarget, container.querySelector('.out'), () => cleanReception(group))),
+    group.waiting ? null : reportButton(),
+    button(t('recv.action.stop'), 'stop', acting(() => stopReceiving(group)), 'btn-danger-text'),
+  ].filter(Boolean);
+  const id = `more:${group.journal}`;
+  return el('div', { class: 'card-actions' }, usual, rare.length < 2 ? rare
+    : el('details', { class: 'more-actions', open: opened.has(id), ontoggle: keepOpen(id) },
+      el('summary', { class: 'btn btn-small' }, t('recv.action.more')), el('div', { class: 'card-actions' }, rare)));
 }
 
 // Le widget n'est sur la page d'aucune table de cette réception (voir widget-page.js) : la recopie s'arrête dès que la personne
@@ -406,7 +423,7 @@ function cardOrigin({ note, public: isPublic }) {
 
 // « Coller le lien » de la réception, ou « Continuer » tant qu'il manque.
 const linkButton = group => button(t(group.waiting ? 'recv.action.continue' : 'recv.action.link'), 'link',
-  () => receiveWizard(group, renderTarget), group.waiting ? 'btn-primary' : '');
+  () => receiveWizard(group, renderTarget), group.waiting ? 'btn-primary' : '', group.waiting ? null : t('recv.action.link.when'));
 
 // Réception dont le journal a été supprimé (voir lost.js) : le widget n'a plus de note, mais le partage du
 // formulaire dit encore ce qui existait. Seul un propriétaire retire l'avis (et avec lui l'ancienne clé
@@ -633,7 +650,7 @@ function matchBlock(group, entry) {
   const { col, repeated, duplicates } = matching;
   const lines = [
     repeated.count ? t('recv.matching.repeated', { n: repeated.count, examples: repeated.samples.map(s => t('recv.matching.repeatedSample', s)).join(' ; ') }) : null,
-    duplicates.count ? t('recv.matching.duplicates', { n: duplicates.count, examples: duplicates.samples.map(s => t('recv.matching.sample', s)).join(' ; ') }) : null,
+    duplicates.count ? brief('recv.matching.duplicates', { n: duplicates.count, examples: duplicates.samples.map(s => t('recv.matching.sample', s)).join(' ; ') }, tableKey(group.journal, entry.table)) : null,
   ];
   const merge = () => mergeDialog(group, entry, duplicates.count);
   return notice({

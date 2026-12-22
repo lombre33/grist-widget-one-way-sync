@@ -38,7 +38,7 @@ import { filterSummary } from './filter-editor.js';
 import { recipientWizard } from './recipient-wizard.js';
 import { hookDoc, hookShown } from './shown.js';
 import { rulesRefusedNotice } from '../rules-notice.js';
-import { confirmDialog, docLink, el, icon, message, noteError, notice as noticeBox, pill, redraw, reloading, run, smallButton } from '../ui.js';
+import { brief, confirmDialog, docLink, el, icon, message, noteError, notice as noticeBox, pill, redraw, reloading, run, smallButton } from '../ui.js';
 import { roleGuide } from '../guide.js';
 import { dateText, t } from '../i18n.js';
 import { askWizard, dropWizard, wizardAsked } from '../prefs.js';
@@ -396,7 +396,7 @@ function behindNotice(exp, { blocker }) {
 // et la carte n'en montre aucun.
 function vanishedNotice(exp) {
   const n = exp.retour || exp.public ? 0 : vanishedRecipients(exp.ledger, exp.recipients.length);
-  return n ? message('warn', t('send.vanished', { n }), t('send.vanished.title', { n })) : null;
+  return n ? message('warn', brief('send.vanished', { n }, exp.id), t('send.vanished.title', { n })) : null;
 }
 
 // Lignes en moins dans une table de l'export depuis la dernière observation (voir observeRows) : la CIBLE les
@@ -450,7 +450,7 @@ function errorText(h, syncCols) {
   const fault = columnFault(h.usage, syncCols);
   if (fault === 'stray') return t('send.error.stray', { col: refusedColumn(h.usage) });
   if (fault === 'gone') return t('send.error.gone', { col: refusedColumn(h.usage) });
-  return t(hookErrorKey(h), { col: refusedColumn(h.usage) || '?', status: failureStatus(h) || '', table: hookJournal(h) || '?' });
+  return brief(hookErrorKey(h), { col: refusedColumn(h.usage) || '?', status: failureStatus(h) || '', table: hookJournal(h) || '?' }, h.id);
 }
 
 // Un destinataire : sa fiche (mémo du webhook), son état, et ce qu'on peut faire pour lui seul. Son
@@ -482,7 +482,7 @@ function personNotices(exp, h, status, note) {
     // l'avis d'erreur ne reste que lorsqu'il ne l'est pas (en pause) ou déjà en cours.
     exp.unkeyed.has(h.id) && !renfPossible(exp, h) ? message('err', t('send.person.noKey')) : null,
     reinforceLine(exp, h),
-    autoPaused ? message('info', t(PAUSE_TEXT[autoPaused.why] || 'send.paused.auto', { table: hookJournal(h) || '?' })) : null,
+    autoPaused ? message('info', brief(PAUSE_TEXT[autoPaused.why] || 'send.paused.auto', { table: hookJournal(h) || '?' }, h.id)) : null,
     status === 'paused' && !autoPaused ? message('info', t('send.paused.manual')) : null,
   ];
 }
@@ -707,7 +707,7 @@ const strayCard = (state, out) => {
   const risky = state.strays.filter(hasContent);
   return el('article', { class: 'card', 'data-stray': '' },
     el('div', { class: 'card-head' }, el('strong', {}, t('send.stray.title')), statusPill('error', 'err')),
-    el('p', { class: 'small' }, t('send.stray.body', { n: state.strays.length, list: state.strays.map(s => s.id).join(', '), total: syncColumnIds().size })),
+    el('p', { class: 'small' }, brief('send.stray.body', { n: state.strays.length, list: state.strays.map(s => s.id).join(', '), total: syncColumnIds().size })),
     risky.length ? message('warn', t('send.stray.filled', { cols: risky.map(s => s.id).join(', ') })) : null,
     el('div', { class: 'card-actions' }, actionButton(t('send.stray.open'), 'trash', () => removeStrays(state), false, out, { kind: 'btn-primary' })));
 };

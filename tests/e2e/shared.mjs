@@ -67,11 +67,19 @@ export function gristApi(env) {
 // Les gestes d'une personne dans le widget, partagés par le parcours complet et l'essai de montée de version : les repères de la
 // page (cadre du widget, boutons, fenêtre), l'ouverture de la page, le test d'un lien de formulaire, la réponse collée côté SOURCE,
 // l'invitation acceptée côté CIBLE.
+export async function openMore(frame) {
+  const closed = frame.locator('details.more-actions:not([open]) > summary');
+  for (let left = await closed.count(); left > 0; left = await closed.count()) await closed.first().click();
+}
+
 export function gestures({ page, env }) {
   const widget = () => page.frameLocator('iframe').first();
   const button = name => widget().getByRole('button', { name, exact: true });
   const dialog = () => widget().getByRole('dialog');
   const dialogButton = name => dialog().getByRole('button', { name, exact: true });
+  // Ouvre « Plus d'actions » de chaque carte de réception (boutons rares : refaire le lien, effacer l'historique, copier l'état,
+  // arrêter). Le widget garde ce choix d'un dessin à l'autre : on n'y clique que s'il est fermé.
+  const moreActions = () => openMore(widget());
   async function openWidget(url) {
     await page.goto(url);
     await widget().locator('.topbar').waitFor({ timeout: 30000 });
@@ -98,7 +106,7 @@ export function gestures({ page, env }) {
     await dialog().getByLabel('Nom de la nouvelle table pour Contacts').fill(table);
     await dialogButton('Continuer').click();
   }
-  return { widget, button, dialog, dialogButton, openWidget, testLink, pasteReply, acceptInvitation };
+  return { widget, button, dialog, dialogButton, moreActions, openWidget, testLink, pasteReply, acceptInvitation };
 }
 
 // Documents et formulaires, au-dessus de l'API de Grist de l'essai : `api`, `applyActions`, `records` et `waitFor`

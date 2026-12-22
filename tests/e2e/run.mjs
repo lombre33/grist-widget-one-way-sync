@@ -294,7 +294,7 @@ const widgetCode = `http://localhost:${WIDGET_PORT}`;
 page.on('pageerror', (e) => { if ((e.stack || '').includes(widgetCode)) errors.push(`${e.message} (pageerror) [après : ${lastStep.slice(0, 70)}]`); });
 await page.goto(`${env.grist}/test/login?username=${env.email}&name=Test&next=${env.grist}/`);
 
-const { widget, button, dialog, dialogButton, openWidget, testLink, pasteReply, acceptInvitation } = gestures({ page, env });
+const { widget, button, dialog, dialogButton, moreActions, openWidget, testLink, pasteReply, acceptInvitation } = gestures({ page, env });
 // Ouvre la page du widget, puis son onglet `name` (voir pickTab : un clic donné trop tôt serait perdu).
 async function openWidgetTab(url, name) {
   await openWidget(url);
@@ -990,7 +990,10 @@ try {
     await history.waitFor();
     assert.ok(await history.locator('.chg-item').count() >= 2, 'l\'historique montre les deux changements');
     await shot('31-cible-effacer-historique', 'card');
-    // « Annuler » ne vide rien.
+    // Le bouton est rangé sous « Plus d'actions », avec les autres gestes rares ; « Annuler » ne vide rien.
+    assert.equal(await button('Effacer l’historique').count(), 0, 'les actions rares ne sont pas sur la carte tant que « Plus d\'actions » est fermé');
+    assert.equal(await button('Options').count(), 1, 'les réglages restent sur la carte');
+    await moreActions();
     await button('Effacer l’historique').click();
     await dialog().getByText(/L’historique affiché sur la carte repart de zéro/).waitFor();
     await dialog().getByText(/L’historique propre à Grist/).waitFor();
@@ -998,6 +1001,7 @@ try {
     await dialog().waitFor({ state: 'detached' });
     assert.ok((await journalRows()).some(r => r.Sync_Avant), 'annulé : l\'avant est toujours là');
     // Confirmé : le journal est vidé de l'avant et des valeurs supprimées, la carte repart de zéro.
+    await moreActions();
     await button('Effacer l’historique').click();
     await dialogButton('Effacer').click();
     await widget().getByText(/Historique effacé \(journal nettoyé\s:\s2 valeurs d’avant, 1 ligne supprimée\)/).waitFor({ timeout: 60000 });
@@ -4115,6 +4119,8 @@ try {
 
   // --- Arrêts : la CIBLE efface son journal ; la SOURCE révoque, puis supprime l'export
   await widget().getByRole('tab', { name: 'Recevoir' }).click();
+  await widget().locator('.card').first().waitFor();
+  await moreActions();
   await button('Arrêter la réception').click();
   await dialogButton('Arrêter la réception').click();
   await waitFor(async () => !(await records(target.doc, '_grist_Tables')).some(tb => tb.tableId.startsWith('Journal_')), 'journal effacé');

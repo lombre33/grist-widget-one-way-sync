@@ -27,8 +27,8 @@ export const frenchSpaces = text => text.replace(/ ([:;?!»])/g, '\u00a0$1').rep
 // format('fr', 'send.waiting', {n: 3}) -> « 3 envois en attente ». Les nombres s'écrivent à la
 // façon de la langue (« 3 000 ») ; les autres valeurs (noms, adresses, détails d'erreur) restent
 // telles quelles. Une clé absente d'une langue prend le texte français, puis la clé elle-même.
-export function format(lang, key, vars = {}) {
-  const text = TEXTS[lang][key] ?? TEXTS.fr[key] ?? key;
+const textOf = (lang, key) => TEXTS[lang][key] ?? TEXTS.fr[key] ?? key;
+function fill(lang, text, vars = {}) {
   const value = (name) => {
     const v = vars[name];
     return typeof v === 'number' ? v.toLocaleString(lang) : v;
@@ -41,7 +41,13 @@ export function format(lang, key, vars = {}) {
     .replace(/\{(\w+)\}/g, (_, name) => (value(name) ?? `{${name}}`));
 }
 
+// « ¶ » coupe en deux un texte long d'une carte : l'essentiel, puis ce qui se lit à la demande (`brief` de ui.js, « En savoir
+// plus »). `format` et `t` rendent le texte d'un seul tenant, sans le signe ; `tParts` rend [l'essentiel, le reste] (un seul
+// élément sans coupure). La coupure est celle du texte, jamais celle d'une valeur (un nom venu d'un autre document).
+const BREAK = /\s*¶\s*/;
+export const format = (lang, key, vars) => fill(lang, textOf(lang, key).replace(BREAK, ' '), vars);
 export const t = (key, vars) => format(LANG, key, vars);
+export const tParts = (key, vars) => textOf(LANG, key).split(BREAK).map(part => fill(LANG, part, vars));
 
 // Dates et heures à la façon de la langue, à la minute (millisecondes, ou secondes pour timeText).
 export const dateText = ms => new Date(ms).toLocaleString(LANG, { dateStyle: 'short', timeStyle: 'short' });

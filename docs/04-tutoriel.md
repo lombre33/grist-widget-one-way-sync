@@ -37,6 +37,18 @@ Il reste à coller le lien du formulaire (Grist ne le donne pas à un widget) et
 comparé les codes de contrôle. Autre navigateur, autre profil ou onglet fermé : le copier-coller sert
 comme avant.
 
+**Les mots du widget.** Un partage entre deux documents porte deux noms, selon le côté d'où on le
+regarde : **export** dans le document qui envoie (la SOURCE), **réception** dans celui qui reçoit (la
+CIBLE) ; c'est le même objet. Le **destinataire** est la personne, et son document, qui reçoit un
+export ; l'**invitation**, le code qui le lui propose ; le **journal**, la table de la CIBLE où les envois
+arrivent d'abord ; le **lien du formulaire**, l'adresse par laquelle la SOURCE les y dépose. Ce lexique
+est aussi en tête de l'onglet **Tutoriel** du widget (« Les mots du widget »).
+
+**Se repérer.** Sous la barre d'étapes, chaque assistant dit où l'on en est et dans quel document :
+« Étape 3 sur 4. Vous êtes dans le document qui reçoit (la CIBLE). » Dans les cartes, un avis long tient
+en une ou deux phrases suivies de **En savoir plus**, qui déplie le reste (causes possibles, détail) ; ce
+qui est déplié le reste d'un rafraîchissement à l'autre.
+
 ## 0. Installer le widget (dans chaque document)
 
 **Ajouter**, **Ajouter une page**, vue **Personnalisée** (une table qui existe déjà, par exemple Table1, jamais une table qu'on crée et qu'on nomme Synchro), **Ajouter une
@@ -297,6 +309,9 @@ les tables de l'export, et pour celles qui s'y ajouteront.
 Ce lien est un **droit d'écriture** dans votre journal : ne le diffusez pas ailleurs. Chaque
 réception a le sien, sur sa page.
 
+Pour copier ce lien, vous quittez la page du widget : l'assistant le dit avant, et rien n'est perdu. À votre
+retour sur la page du widget, la fenêtre se rouvre à cette étape.
+
 ### 9. Renvoyer la réponse
 
 ![Réponse](images/10-cible-reponse.png)
@@ -304,6 +319,11 @@ réception a le sien, sur sa page.
 Copier le code de réponse et le renvoyer à la SOURCE. Il contient l'adresse d'écriture et votre
 fiche (courriel, document, équipe). Le **code de contrôle** affiché dessous (six caractères) est
 celui que la SOURCE verra : comparez-le avec elle par téléphone.
+
+L'étape se termine par un rappel, **À retenir : les données se recopient quand cette page est ouverte** :
+ce que la SOURCE envoie arrive dans le document à tout moment, mais n'est recopié dans vos tables que
+lorsque la page du widget est ouverte par une personne qui peut modifier le document. Page fermée, rien
+n'est perdu : tout est recopié à la prochaine ouverture.
 
 ## Côté SOURCE : approuver
 
@@ -322,6 +342,9 @@ toujours dans ce document, et alerte sinon.
 ### 11. Envoyer les lignes existantes
 
 Le branchement n'envoie que les changements à venir. **Envoyer** pousse les lignes déjà là.
+Le même écran rappelle la règle à retenir côté SOURCE : vos changements partent seuls, même page fermée,
+mais chez le destinataire ils ne sont recopiés que lorsque la page de son widget est ouverte. S'il dit ne
+rien voir, demandez-lui d'abord de l'ouvrir.
 
 ![Envoi](images/12-source-envoi.png)
 
@@ -407,6 +430,11 @@ l'alerte, remet après confirmation l'état exact de la SOURCE : valeurs, lignes
 colonnes. Une table ou une colonne de destination peut être
 renommée : la recopie suit. **Arrêter la réception** efface le journal, son formulaire et sa page,
 et garde les tables de destination.
+
+La carte ne garde sous les yeux que les boutons de tous les jours (**Synchroniser**, **Options**,
+**Reprendre depuis la SOURCE**). Ceux qui servent rarement sont sous **Plus d'actions** : **Refaire le
+lien** (si la SOURCE vous envoie une nouvelle invitation, ou si le formulaire de réception n'est plus
+publié), **Effacer l'historique**, **Copier l'état pour la SOURCE** et **Arrêter la réception**.
 
 ### Une table ajoutée à l'export
 
@@ -630,7 +658,7 @@ l'état de chaque destinataire dit s'ils réussissent.
 ![Historique des envois](images/28-source-historique.png)
 
 **Effacer l'historique.** Un bouton **Effacer l'historique** est sur la carte de chaque export (SOURCE) et de
-chaque réception (CIBLE, propriétaires), après une confirmation. Côté CIBLE, il vide du journal l'avant des
+chaque réception (CIBLE, propriétaires, sous **Plus d'actions**), après une confirmation. Côté CIBLE, il vide du journal l'avant des
 modifications et les valeurs des lignes supprimées dans la SOURCE, et l'historique de la carte repart de zéro :
 vos lignes ne changent pas et la synchronisation continue. Côté SOURCE, il efface l'historique des envois (rien
 n'est retiré aux destinataires). Cela ne se défait pas, mais l'historique de Grist (Ctrl+Z, « Historique du
@@ -813,7 +841,7 @@ document en lecture seule) présente les nouveautés, puis, sur un second écran
 | La CIBLE dit « la SOURCE annonce N lignes, mais seules M sont arrivées » | Un envoi s'est perdu (Grist redémarré, file vidée), ou des lignes de la SOURCE ont la même clé | **Tout renvoyer** depuis la SOURCE ; si l'écart reste, chercher les clés en double (carte de l'export) |
 | La CIBLE dit « N lignes ont été modifiées dans la SOURCE, mais ces modifications ne sont pas arrivées » | Un webhook coupé à la main dans Grist puis rallumé (rien n'est mis en file pendant la coupure), ou un envoi perdu : la ligne existe ici mais garde son ancienne valeur | **Tout renvoyer** depuis la SOURCE ; pour suspendre un envoi, **Mettre en pause** plutôt que le bouton de Grist |
 | La CIBLE signale des lignes non arrivées | Changement trop gros pour un seul envoi, ou envoi par tranches interrompu (page du widget SOURCE fermée) | Ouvrir la page du widget dans la SOURCE (il envoie le reste seul), sinon **Tout renvoyer** |
-| Des lignes manquent dans la CIBLE alors que la SOURCE dit avoir envoyé | Rien n'est arrivé, ou ce qui est arrivé attend d'être recopié (page fermée, cachée, ou un autre onglet du même navigateur qui avance seul) | Sur la carte de la réception : **Dernier envoi arrivé** et **envois arrivés pas encore recopiés** ; **Copier l'état pour la SOURCE** donne à la personne qui envoie de quoi comprendre (ni code, ni lien, ni valeur de vos tables) |
+| Des lignes manquent dans la CIBLE alors que la SOURCE dit avoir envoyé | Rien n'est arrivé, ou ce qui est arrivé attend d'être recopié (page fermée, cachée, ou un autre onglet du même navigateur qui avance seul) | Sur la carte de la réception : **Dernier envoi arrivé** et **envois arrivés pas encore recopiés** ; **Copier l'état pour la SOURCE** (sous **Plus d'actions**) donne à la personne qui envoie de quoi comprendre (ni code, ni lien, ni valeur de vos tables) |
 | La carte de l'export signale une table introuvable ou des colonnes changées | Table ou colonne renommée, supprimée ou changée de type dans la SOURCE | Lui rendre son nom, ou **Modifier** l'export et cocher de nouveau les bonnes colonnes |
 | Un envoi est en erreur, « Invalid column « A » » | Une colonne qui n'est pas au widget (A, B, C d'une table faite à la main) est dans la table Synchro de la SOURCE : chaque envoi l'emporte, le journal la refuse | La carte **Colonnes en trop dans la table Synchro** les liste ; **Retirer** après sauvegarde de ce qu'elles contiennent, puis le widget débloque la file |
 | « Une table nommée Synchro existe déjà » | Une table de ce nom n'est pas celle du widget, qui ne la reprend pas | Accepter de la renommer (elle garde son contenu) ; le widget crée ensuite la sienne |
