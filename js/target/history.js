@@ -2,7 +2,7 @@
 import { REFUSED, STATES } from '../engine/logic/journal.js';
 import { updateJournalNote } from '../engine/target/journals.js';
 import { consolidateAll, state, tableKey } from '../engine/target/loop.js';
-import { cancelButton, el, icon, openModal, pickField, run } from '../ui.js';
+import { cancelButton, el, icon, off, openModal, pickField, run } from '../ui.js';
 import { LANG, t } from '../i18n.js';
 import { STATE_ICON, changeHead, keepOpen, miniGrid, opened, valuesRow } from './values.js';
 
@@ -67,7 +67,7 @@ export function history(group) {
   return el('details', { class: 'history', open: opened.has(group.journal), ontoggle: keepOpen(group.journal) },
     el('summary', {}, el('span', { class: 'history-title' }, t(state.lastVisit ? 'recv.history.since' : 'recv.history.last')), stateCounts(all)),
     tables.map(historyTable),
-    el('button', { class: 'btn btn-small btn-link', type: 'button', disabled: state.readOnly, onclick: () => labelDialog(group) }, t('recv.label.change')));
+    el('button', { class: 'btn btn-small btn-link', type: 'button', ...off(state.readOnly ? t('why.readOnly') : ''), onclick: () => labelDialog(group) }, t('recv.label.change')));
 }
 
 // Colonne qui nomme les lignes dans l'historique, par table reçue (notée dans le journal).

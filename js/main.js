@@ -9,8 +9,9 @@ import { clearWebhookQueue, isReadOnly, readSchema } from './grist.js';
 import { readSourceNote } from './engine/source/synchro.js';
 import { receivedJournals } from './engine/logic/received.js';
 import { readLost } from './engine/target/lost.js';
-import { confirmDialog, copyField, el, errorText, icon, message, noteError, openModal, unreachable } from './ui.js';
+import { confirmDialog, copyField, el, emptyState, errorText, icon, message, noteError, openModal, setOff, unreachable } from './ui.js';
 import { startOfferNotice } from './tab-link-ui.js';
+import { statusRow } from './target/status.js';
 import { diagnostic } from './diagnostic.js';
 import { roleGuide } from './guide.js';
 import { accessHelp, tutorialView } from './tutorial.js';
@@ -55,10 +56,12 @@ function showScreen(...nodes) {
 const tabButtons = () => document.querySelectorAll('[data-tab]');
 
 // Démarrage impossible : ce qu'il faut faire, le réglage d'accès à montrer en images, l'adresse du
-// widget (hors de Grist) ou un bouton pour recharger. Les onglets restent visibles, grisés.
-function showStartProblem(text, { withAddress = false, reload = false, access = false } = {}) {
-  for (const button of tabButtons()) button.disabled = true;
-  showScreen(message('warn', text), access ? accessHelp() : null, withAddress ? copyField(widgetUrl()) : null,
+// widget (hors de Grist) ou un bouton pour recharger. Les onglets restent visibles, grisés, et disent pourquoi.
+function showStartProblem(text, { withAddress = false, reload = false, access = false, outside = false } = {}) {
+  for (const button of tabButtons()) setOff(button, t(outside ? 'start.tabs.outside' : 'start.tabs.stopped'));
+  // Hors de Grist, rien n'est en panne : il n'y a rien à montrer ici. Même forme que les autres écrans vides.
+  if (outside) return showScreen(emptyState({ icon: 'link', title: t('start.outside.title'), text, action: copyField(widgetUrl()) }));
+  return showScreen(message('warn', text), access ? accessHelp() : null, withAddress ? copyField(widgetUrl()) : null,
     reload ? el('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, t('start.reload')) : null);
 }
 
@@ -117,8 +120,8 @@ function unreachablePanel(tab, view, e) {
 // attente est perdu pour les destinataires qui existent encore), puis l'onglet est rechargé. Rien n'est tu : un refus ou un
 // silence de Grist est dit, la file reste comme elle est.
 async function clearQueueFrom(button, done, tab) {
-  const body = [el('p', {}, t('unreachable.queue.body.1')), el('p', {}, t('unreachable.queue.body.2'))];
-  if (!(await confirmDialog({ title: t('unreachable.queue.title'), body, confirmLabel: t('unreachable.queue.confirm') }))) return;
+  const asked = { title: t('unreachable.queue.title'), body: t('unreachable.queue.body.1'), details: [t('unreachable.queue.body.why'), t('unreachable.queue.body.2')] };
+  if (!(await confirmDialog({ ...asked, confirmLabel: t('unreachable.queue.confirm') }))) return;
   button.disabled = true;
   done.textContent = t('unreachable.queue.running');
   try {
@@ -161,9 +164,31 @@ function showHome(notOwner = false) {
     roleGuide({}));
 }
 
+// Réglages, en deux groupes : ce qui ne vaut que pour la personne sur ce navigateur (langue, thème), puis ce qui touche le
+// document (table d'état, diagnostic). Une ligne par réglage, son nom à gauche ; les crédits sont repliés en bas.
+const settingRow = (name, ...content) => el('div', { class: 'set-row' }, el('span', { class: 'set-name' }, name), content);
+
 function openSettings() {
   const radios = (name, title, values, current, onPick) => el('div', { class: 'radios', role: 'radiogroup', 'aria-label': title }, values.map(([value, label]) =>
     el('label', {}, el('input', { type: 'radio', name, value, checked: value === current, onchange: e => onPick(value, e.target) }), label)));
+  // Langue non retenue (stockage refusé) : le choix revient à la langue en cours.
+  const lang = radios('lang', t('settings.lang'), [['fr', 'Français'], ['en', 'English']], LANG, (picked, input) => {
+    if (writePref('lang', picked)) location.reload();
+    else { input.checked = false; /** @type {HTMLInputElement} */ (document.querySelector(`input[name="lang"][value="${LANG}"]`)).checked = true; }
+  });
+  const theme = radios('theme', t('settings.theme'), [['system', t('settings.theme.system')], ['light', t('settings.theme.light')], ['dark', t('settings.theme.dark')]],
+    readPref('theme') || 'system', (picked) => { writePref('theme', picked); applyTheme(); });
+  openModal({
+    title: t('settings.title'), width: 400,
+    body: el('div', { class: 'form settings' },
+      el('h3', { class: 'set-group' }, t('settings.group.me')),
+      settingRow(t('settings.lang'), lang), settingRow(t('settings.theme'), theme),
+      el('h3', { class: 'set-group' }, t('settings.group.doc')),
+      statusRow(), diagnosticBlock(), creditsFold()),
+  });
+}
+
+function creditsFold() {
   const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
   const credits = [
     [t('settings.credits.author'), 'Grist Factory'],
@@ -171,33 +196,20 @@ function openSettings() {
     [t('settings.credits.license'), link('https://www.gnu.org/licenses/gpl-3.0.html', 'GNU GPL v3.0')],
     [t('settings.credits.version'), VERSION],
   ];
-  openModal({
-    title: t('settings.title'), width: 400,
-    body: el('div', { class: 'form' },
-      el('h3', {}, t('settings.lang')),
-      // Langue non retenue (stockage refusé) : le choix revient à la langue en cours.
-      radios('lang', t('settings.lang'), [['fr', 'Français'], ['en', 'English']], LANG, (lang, input) => {
-        if (writePref('lang', lang)) location.reload();
-        else { input.checked = false; /** @type {HTMLInputElement} */ (document.querySelector(`input[name="lang"][value="${LANG}"]`)).checked = true; }
-      }),
-      el('h3', {}, t('settings.theme')),
-      radios('theme', t('settings.theme'), [['system', t('settings.theme.system')], ['light', t('settings.theme.light')], ['dark', t('settings.theme.dark')]],
-        readPref('theme') || 'system', (theme) => { writePref('theme', theme); applyTheme(); }),
-      diagnosticBlock(),
-      el('h3', {}, t('settings.credits')),
-      el('dl', { class: 'fiche small' }, credits.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))),
-  });
+  return el('details', { class: 'set-credits' }, el('summary', {}, t('settings.credits.fold', { version: VERSION })),
+    el('dl', { class: 'fiche small' }, credits.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
 }
 
-// Diagnostic à copier (voir diagnostic.js) : relu à l'ouverture des Réglages, visible avant d'être
-// copié. Copie refusée par le navigateur : le texte s'ouvre, sélectionné.
+// Diagnostic à copier (voir diagnostic.js) : relu à l'ouverture des Réglages, visible avant d'être copié, avec ce qu'il
+// contient et ne contient pas. Copie refusée par le navigateur : le texte s'ouvre, sélectionné.
 function diagnosticBlock() {
   const area = el('textarea', { class: 'code', readonly: true, rows: 8, spellcheck: 'false', 'aria-label': t('settings.diag') });
-  const shown = el('details', {}, el('summary', { class: 'small' }, t('settings.diag.show')), area);
+  const shown = el('details', { class: 'set-diag' }, el('summary', { class: 'small' }, t('settings.diag.show')),
+    el('p', { class: 'muted small' }, t('settings.diag.help')), area);
   const out = el('div', { class: 'out' });
   const text = diagnostic().catch((e) => { out.append(message('err', errorText(e))); return ''; });
   text.then((value) => { area.value = value; });
-  const copy = el('button', { class: 'btn', type: 'button', onclick: async () => {
+  const copy = el('button', { class: 'btn btn-small', type: 'button', title: t('settings.diag.help'), onclick: async () => {
     const value = await text;
     if (!value) return;
     try {
@@ -209,7 +221,7 @@ function diagnosticBlock() {
       area.select();
     }
   } }, icon('copy'), t('settings.diag.copy'));
-  return [el('h3', {}, t('settings.diag')), el('p', { class: 'muted small' }, t('settings.diag.help')), copy, out, shown];
+  return [settingRow(t('settings.diag'), copy), out, shown];
 }
 
 async function start() {
@@ -219,11 +231,13 @@ async function start() {
   applyTheme();
   translatePage();
   $('settings').addEventListener('click', openSettings);
+  // Les onglets, grisés dans index.html tant que personne ne les écoute, sont rendus ici.
   for (const button of tabButtons()) {
     button.addEventListener('click', () => { picked = button.dataset.tab; if (ready) select(picked); });
+    setOff(button, '');
   }
 
-  if (window.parent === window) return showStartProblem(t('start.outside'), { withAddress: true });
+  if (window.parent === window) return showStartProblem(t('start.outside'), { outside: true });
   try {
     await loadPluginApi();
   } catch (e) {

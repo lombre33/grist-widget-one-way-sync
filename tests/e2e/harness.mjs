@@ -154,7 +154,6 @@ export async function createHarness({ port = 8586, patches = {}, envFile = '.env
     await view.button('Nouvel export').click();
     await view.dialog().getByRole('checkbox', { name: table }).check();
     await view.dialogButton('Continuer').click();
-    await view.dialogButton('Continuer').click();
     await view.dialog().getByLabel('Nom de l’export').fill(name);
     await view.dialogButton('Créer l’export').click();
     await view.dialog().getByText(`Export « ${name} » créé.`).waitFor({ timeout: 600000 });
@@ -266,7 +265,6 @@ export async function createHarness({ port = 8586, patches = {}, envFile = '.env
   async function editExport(view, table) {
     await view.button('Modifier').click();
     await view.dialog().getByRole('checkbox', { name: table }).check();
-    await view.dialogButton('Continuer').click();
     await view.dialogButton('Continuer').click();
   }
 

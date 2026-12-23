@@ -49,7 +49,7 @@ try {
   const queueCalls = [];
   p.sv.page.on('request', r => { if (r.method() === 'DELETE' && /\/webhooks\/queue(\?|$)/.test(r.url())) queueCalls.push(r.url().replace(/auth=[^&]+/, 'auth=…')); });
   await p.sv.button('Débloquer la file d’envoi').click();
-  await p.sv.dialog().getByText(/abandonne tous les envois en attente/).waitFor({ timeout: 15000 });
+  await p.sv.dialog().getByText(/Tous les envois en attente de ce document sont abandonnés/).waitFor({ timeout: 15000 });
   await p.sv.dialogButton('Annuler').click();
   assert.equal(queueCalls.length, 0, 'Annuler ne vide rien');
   await p.sv.button('Débloquer la file d’envoi').click();

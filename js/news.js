@@ -57,5 +57,5 @@ function showShares(wizard, facts, onGo) {
     el('p', {}, el('strong', {}, t('news.facts.title')), ' ', factsLine(facts)),
     facts.receptions ? el('p', { class: 'small' }, t('news.shares.target', { n: facts.receptions })) : null,
   ], [backButton(() => showNews(wizard, facts, onGo)), laterButton(),
-    go ? { label: t('news.shares.go'), kind: 'btn-primary', onClick: (modal) => { modal.close(); onGo(go); } } : { label: t('common.close'), kind: 'btn-primary' }]);
+    go ? { label: t('news.shares.go'), kind: 'btn-primary', onClick: (modal) => { modal.close(); onGo(go); } } : { label: t('common.close') }]);
 }

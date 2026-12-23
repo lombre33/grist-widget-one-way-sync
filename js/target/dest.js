@@ -12,7 +12,7 @@ import { checkDests } from '../engine/target/dest.js';
 import { prepareDest, storeKey, updateJournalNote } from '../engine/target/journals.js';
 import { keySlot, missingColumns, receivedDests, receivedJournals, receivedKey } from '../engine/logic/received.js';
 import { consolidateAll } from '../engine/target/loop.js';
-import { backButton, confirmDialog, el, failure, laterButton, message, openModal, pickField, run, withHelp } from '../ui.js';
+import { backButton, brief, confirmDialog, el, failure, laterButton, message, openModal, pickField, run, withHelp } from '../ui.js';
 import { MATCH_MAX, matchNote } from '../engine/logic/match-key.js';
 import { idleText, matchChoices, matchFields } from './match.js';
 import { stepHelp } from '../tutorial.js';
@@ -119,7 +119,7 @@ export async function confirmFit(issues) {
 export function confirmNewTables(dests) {
   return confirmDialog({
     title: t('recv.new.title'),
-    body: [el('p', {}, t('recv.new.body', { tables: dests.join(', '), n: dests.length })), el('p', {}, t('recv.new.safe')), el('p', {}, t('recv.new.after'))],
+    body: t('recv.new.body', { tables: dests.join(', '), n: dests.length }), details: [t('recv.new.safe'), t('recv.new.after')],
     confirmLabel: t('recv.new.ok'), kind: 'btn-primary',
   });
 }
@@ -179,7 +179,7 @@ export async function offerDialog(group, offer, onDone) {
     const from = group.note.from || {};
     if (exchange && !(await confirmOutgoing(schema, [dest], from.docName || from.docId || group.note.name))) return null;
     const mapping = mappingBlock(schema, offer.table, dest, offer.columns);
-    step.replaceChildren(el('p', {}, t('recv.existing')), mapping.node);
+    step.replaceChildren(el('p', {}, brief('recv.existing')), mapping.node);
     m.setButtons([backButton(() => { step.replaceChildren(first); m.setButtons(buttons); }),
       { label: t('recv.offer.accept'), kind: 'btn-primary', onClick: mm => run(null, report, () => {
         const { map, match } = mapping.read();

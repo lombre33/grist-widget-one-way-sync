@@ -16,10 +16,11 @@
 <body>
 <header class="topbar">
   <h1 class="brand" data-i18n="app.title">Sync+</h1>
+  <!-- Les onglets sont grisés tant que le widget ne les écoute pas : js/main.js les rend dès qu'il démarre (un clic fait avant était perdu). -->
   <nav id="tabs" class="tabs" role="tablist">
-    <button type="button" role="tab" data-tab="send" aria-selected="false" data-i18n="tab.send">Envoyer</button>
-    <button type="button" role="tab" data-tab="receive" aria-selected="false" data-i18n="tab.receive">Recevoir</button>
-    <button type="button" role="tab" data-tab="help" aria-selected="false" data-i18n="tab.help">Tutoriel</button>
+    <button type="button" role="tab" data-tab="send" aria-selected="false" aria-disabled="true" title="Le widget se charge · The widget is loading" data-why="Le widget se charge · The widget is loading" data-i18n="tab.send">Envoyer</button>
+    <button type="button" role="tab" data-tab="receive" aria-selected="false" aria-disabled="true" title="Le widget se charge · The widget is loading" data-why="Le widget se charge · The widget is loading" data-i18n="tab.receive">Recevoir</button>
+    <button type="button" role="tab" data-tab="help" aria-selected="false" aria-disabled="true" title="Le widget se charge · The widget is loading" data-why="Le widget se charge · The widget is loading" data-i18n="tab.help">Tutoriel</button>
   </nav>
   <button id="settings" type="button" class="icon-button" aria-label="Réglages" title="Réglages" data-i18n-label="settings.title"><span class="icon icon-settings" aria-hidden="true"></span></button>
   <img id="brand-logo" src="img/grist-factory-logo.jpg" alt="Grist Factory" width="20" height="20">

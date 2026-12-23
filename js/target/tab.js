@@ -27,7 +27,7 @@ import { ownsSync } from '../engine/logic/strays.js';
 import { optionsDialog } from './options.js';
 import { restyleDialog } from './restyle.js';
 import { addWidgetFor, readWidgetSpots, widgetCandidates, widgetLabel } from './widget-page.js';
-import { keepStatusTable, statusLine } from './status.js';
+import { keepStatusTable } from './status.js';
 import { receiveWizard } from './wizard.js';
 import { reinforceKind, reinforceNotes } from './reinforce.js';
 import { structureNotes } from './structure.js';
@@ -35,7 +35,7 @@ import { sourceLine } from './source-line.js';
 import { history } from './history.js';
 import { changeHead, diffGrid, fold, keepOpen, miniGrid, more, opened, valuesRow } from './values.js';
 import {
-  brief, confirmDialog, copyField, durationText, el, errorText, icon, message, noteError, notice, pill, redraw,
+  brief, confirmDialog, copyField, durationText, el, emptyState, errorText, icon, message, noteError, notice, off, pill, redraw,
   reloading, run, smallButton,
 } from '../ui.js';
 import { roleGuide } from '../guide.js';
@@ -102,7 +102,9 @@ export async function reinforceReceptions() {
 
 // Action d'un bouton de la carte dont l'échec se lit sur l'onglet (zone `.out`), comme les autres (Reprendre, Effacer l'historique…).
 const acting = action => e => run(e.currentTarget, container.querySelector('.out'), action);
-const button = (label, iconName, onclick, kind = '', title = null) => smallButton(label, iconName, onclick, { kind, disabled: state.readOnly, title });
+// Bouton d'une carte : grisé, avec sa raison, pour qui ne peut que lire le document.
+const button = (label, iconName, onclick, kind = '', title = null) => smallButton(label, iconName, onclick,
+  { kind, disabled: state.readOnly, title: state.readOnly ? t('why.readOnly') : title });
 
 // Instance de CE document : le lien vers le document de la SOURCE en est refait (il ne quitte pas l'instance).
 let here = '';
@@ -136,10 +138,16 @@ function targetToolbar(groups, out) {
     if (state.failure) out.replaceChildren(failureNotice());
     else if (changed === false) out.replaceChildren(message('ok', t('recv.sync.none')));
   };
-  return el('div', { class: 'toolbar' },
-    el('button', { class: 'btn btn-primary', type: 'button', disabled: state.readOnly, onclick: () => receiveWizard(null, renderTarget) }, icon('plus'), t('recv.new')),
-    el('button', { class: 'btn', type: 'button', disabled: state.readOnly || !groups.length, onclick: e => run(e.currentTarget, out, sync) }, icon('refresh'), t('recv.action.sync')));
+  return el('div', { class: 'toolbar' }, newReceptionButton(),
+    el('button', { class: 'btn', type: 'button', ...off(state.readOnly ? t('why.readOnly') : groups.length ? '' : t('why.noReception')), onclick: e => run(e.currentTarget, out, sync) },
+      icon('refresh'), t('recv.action.sync')));
 }
+
+// « Accepter une invitation » : bleu plein sur l'écran vide seulement (`primary`) ; dès qu'une carte existe, le bleu va à l'action de
+// la carte. Grisé, avec sa raison, pour qui ne peut que lire le document.
+const newReceptionButton = (primary = false) => el('button', {
+  class: `btn${primary ? ' btn-primary' : ''}`, type: 'button', ...off(state.readOnly ? t('why.readOnly') : ''), onclick: () => receiveWizard(null, renderTarget),
+}, icon('plus'), t('recv.new'));
 
 export async function renderTarget(root = container, { periodic = false } = {}) {
   if (!container) state.viewer = isReadOnly();
@@ -159,27 +167,26 @@ export async function renderTarget(root = container, { periodic = false } = {}) 
   if (!periodic && !state.readOnly) await keepStatusTable(schema); // table d'état des réceptions, si elle existe : une ligne par réception
   const out = el('div', { class: 'out' }, lastNotice());
   await prepareReceptions(groups, { owner, periodic }, out);
-  const status = statusLine(schema, {
-    readOnly: state.readOnly, out: () => container.querySelector('.out'), rerender: renderTarget,
-    flash: (node) => { flash = { node, until: Date.now() + NOTICE_MS }; },
-  });
-  redraw(container, targetPage(groups, groups.map(safeCard), { owner, out, status }));
+  redraw(container, targetPage(groups, groups.map(safeCard), { owner, out }));
   if (!state.readOnly) await openPending(groups, periodic);
   // « Accepter une invitation » demandé juste avant le rechargement que la pose des règles d'accès de Synchro a causé (Échange).
   if (!periodic && !state.readOnly && wizardAsked('reception', { consume: true }) && !document.querySelector('.scrim')) receiveWizard(null, renderTarget);
 }
 
 // L'écran de Recevoir : barre d'actions, avis, réceptions (ou ce qui explique qu'il n'y en a pas), aide.
-function targetPage(groups, cards, { owner, out, status }) {
-  const empty = el('p', { class: 'muted' }, t(state.readOnly ? 'recv.emptyViewer' : 'recv.empty'));
-  return [targetToolbar(groups, out),
+function targetPage(groups, cards, { owner, out }) {
+  // Écran vide : la barre d'outils n'a rien à faire (rien à synchroniser), le bouton de création vient au centre, sous ce qui manque.
+  const empty = () => (state.readOnly
+    ? emptyState({ icon: 'lock', title: t('recv.emptyViewer.title'), text: t('recv.emptyViewer'), action: newReceptionButton(true) })
+    : emptyState({ icon: 'inbox', title: t('recv.empty.title'), text: t('recv.empty'), action: newReceptionButton(true) }));
+  const some = cards.length || lostList.length;
+  return [some ? targetToolbar(groups, out) : null,
     state.readOnly ? message('warn', t('common.readonly')) : null,
     state.failure && state.failure.n >= FAILURE_SHOWN ? failureNotice() : null,
     owner ? rulesRefusedNotice() : null,
     out,
     lostList.length ? el('div', { class: 'cards' }, lostList.map(lost => lostCard(lost, owner))) : null,
-    cards.length ? el('div', { class: 'cards' }, cards) : empty,
-    status,
+    cards.length ? el('div', { class: 'cards' }, cards) : some ? null : empty(),
     roleGuide({ you: 'target' })].filter(Boolean);
 }
 
@@ -394,7 +401,7 @@ function syncCard(group) {
     freshLine(group, status),
     cardOrigin(group),
     note.tables.map(entry => tableLine(group, entry)),
-    widgetNotice(group),
+    widgetNotice(group, status === 'widget'),
     cardNotes(group),
     note.tables.map(entry => filesNotes(group, entry)),
     uploadErrors(group.journal).map(e => message('warn', t('recv.files.refused', { name: e.name, error: e.error }))),
@@ -431,8 +438,9 @@ function cardActions(group) {
 // Le widget n'est sur la page d'aucune table de cette réception (voir widget-page.js) : la recopie s'arrête dès que la personne
 // ouvre une de ces tables. Avis orange (l'état de la carte aussi, voir cardStatus) avec le bouton « Ajouter le widget à la page de
 // la table reçue », qui disparaît avec l'avis dès que le widget est sur la page d'une table de la réception. Le résultat de la
-// dernière action est gardé une minute, comme les autres (`flash`).
-function widgetNotice(group) {
+// dernière action est gardé une minute, comme les autres (`flash`). `primary` : le bouton n'est bleu plein que si l'état de la carte
+// est « Widget à ajouter » ; quand autre chose attend un accord (colonnes à créer, changements à valider), le bleu va à cet accord.
+function widgetNotice(group, primary) {
   const candidates = widgetCandidates(group);
   if (!candidates.length) return null;
   const add = async () => {
@@ -445,7 +453,7 @@ function widgetNotice(group) {
   return notice({
     tone: 'warn', title: t('recv.widget.missing.title'), 'data-widget-missing': '', row: true, foldId: group.journal,
     more: [candidates.length === 1 ? t('recv.widget.missing.one', { table: candidates[0] }) : t('recv.widget.missing.some'), t('recv.widget.missing.next')],
-    actions: [button(widgetLabel(candidates), 'plus', e => run(e.currentTarget, container.querySelector('.out'), add), 'btn-primary')],
+    actions: [button(widgetLabel(candidates), 'plus', e => run(e.currentTarget, container.querySelector('.out'), add), primary ? 'btn-primary' : '')],
   });
 }
 
@@ -550,7 +558,7 @@ function suspectBlock(group) {
 // SOURCE révoque l'ancien destinataire et envoie une nouvelle invitation, acceptée ici sur la même
 // réception.
 async function cutLink(group) {
-  if (!(await confirmDialog({ title: t('recv.cut.title'), body: t('recv.cut.body'), confirmLabel: t('recv.suspect.cut') }))) return;
+  if (!(await confirmDialog({ title: t('recv.cut.title'), body: t('recv.cut.body'), details: t('recv.cut.how'), confirmLabel: t('recv.suspect.cut') }))) return;
   await updateJournalNote(group.journal, ({ suspect, ...note }) => note);
   await renewFormLink(group.journal);
   flash = { node: message('ok', t('recv.cut.done')), until: Date.now() + NOTICE_MS };
@@ -560,8 +568,8 @@ async function cutLink(group) {
 // Effacer l'historique de la réception et nettoyer son journal, sur demande seulement et après confirmation
 // (voir engine/target/clean.js : l'avant des modifications et les valeurs des lignes supprimées à la SOURCE sont vidés).
 async function cleanReception(group) {
-  const body = [el('p', {}, t('recv.clean.body')), el('p', { class: 'muted small' }, t('recv.clean.limits'))];
-  if (!(await confirmDialog({ title: t('recv.clean.title', { name: group.note.name }), body, confirmLabel: t('recv.clean.confirm') }))) return;
+  const asked = { title: t('recv.clean.title', { name: group.note.name }), body: t('recv.clean.body'), details: [t('recv.clean.journal'), t('recv.clean.limits')] };
+  if (!(await confirmDialog({ ...asked, confirmLabel: t('recv.clean.confirm') }))) return;
   const done = await cleanJournal(group.journal);
   state.results.clear();
   await consolidateAll();
@@ -574,8 +582,9 @@ async function cleanReception(group) {
 async function stopReceiving(group) {
   const { note } = group;
   const exchange = note.mode === 'echange';
-  const body = t(exchange ? 'send.revoke.exchange' : 'recv.stop.body', { journal: group.journal });
-  if (!(await confirmDialog({ title: t('recv.stop.title', { name: note.name }), body, confirmLabel: t('recv.action.stop') }))) return;
+  const body = t(exchange ? 'send.revoke.exchange' : 'recv.stop.body');
+  const details = exchange ? null : t('recv.stop.more', { journal: group.journal });
+  if (!(await confirmDialog({ title: t('recv.stop.title', { name: note.name }), body, details, confirmLabel: t('recv.action.stop') }))) return;
   if (exchange) await closeExport(note.export, { keepExport: Boolean(note.retour) });
   else await removeTechnicalTables([group.journal]);
   forgetJournal(group.journal);
@@ -627,7 +636,8 @@ function matchBlock(group, entry) {
 }
 
 async function mergeDialog(group, entry, n) {
-  if (!(await confirmDialog({ title: t('recv.matching.confirmTitle', { dest: entry.dest }), body: t('recv.matching.confirmBody', { n }), confirmLabel: t('recv.matching.merge') }))) return;
+  const asked = { title: t('recv.matching.confirmTitle', { dest: entry.dest }), body: t('recv.matching.confirmBody', { n }), details: t('recv.matching.confirmMore') };
+  if (!(await confirmDialog({ ...asked, confirmLabel: t('recv.matching.merge') }))) return;
   const merged = await mergeDuplicates(group.journal, entry.table);
   flash = { node: message('ok', t('recv.matching.done', { n: merged })), until: Date.now() + NOTICE_MS };
   await renderTarget();

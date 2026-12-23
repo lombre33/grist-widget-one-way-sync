@@ -1,6 +1,5 @@
-// SOURCE : assistant d'export, en trois étapes (Tables, Colonnes, Nom). Crée l'export, ou le
-// modifie (`exp`) : ajouter ou retirer des tables, changer les colonnes ou le nom vaut pour tous
-// ses destinataires.
+// SOURCE : assistant d'export, en deux étapes (Tables, Contenu). Crée l'export, ou le modifie (`exp`) : ajouter ou retirer des
+// tables, changer les colonnes ou le nom vaut pour tous ses destinataires. Le nom se donne en bas de la seconde étape, déjà rempli.
 import { isUserTable } from '../engine/logic/common.js';
 import { ownsSync } from '../engine/logic/strays.js';
 import { elementCounts, exportableColumns, isFileColumn, unsentColumns } from '../engine/logic/exports.js';
@@ -16,7 +15,7 @@ import { finishEdit, saveChosenExport } from '../engine/source/export.js';
 import { receivedDests } from '../engine/logic/received.js';
 import { recipientWizard } from './recipient-wizard.js';
 import { progressTo } from './flow.js';
-import { backButton, cancelButton, checkList, closeButtons, confirmDialog, el, laterButton, message, openWizard, pickField, run, withHelp } from '../ui.js';
+import { backButton, cancelButton, checkList, closeButtons, confirmDialog, el, laterButton, lockBox, message, openWizard, pickField, run, withHelp } from '../ui.js';
 import { filterEditor, filterSummary } from './filter-editor.js';
 import { columnLabel, togglePart } from './export-parts.js';
 import { linkSection, offersOf, pulledColumns } from './export-links.js';
@@ -25,6 +24,8 @@ import { stepHelp } from '../tutorial.js';
 import { t, typeName } from '../i18n.js';
 
 const cancel = cancelButton();
+const DONE = 2; // après les deux étapes : l'écran de fin
+const NAMES_SHOWN = 4; // noms cités dans la ligne d'une table, avant « … »
 
 // `onClose` : appelé à la fermeture (l'onglet se redessine). Échap et la croix demandent quoi faire de ce qui a été changé :
 // un export modifié peut s'enregistrer tel quel sans passer par les étapes qui restent (`quickSave`) ; un export qu'on crée
@@ -42,7 +43,7 @@ export function exportWizard(exp, onClose) {
   };
   ctx.wizard = openWizard({
     title: exp ? t('send.edit.title', { name: exp.name }) : t('send.new'),
-    steps: ['send.step.tables', 'send.step.content', 'send.step.name'].map(k => t(k)),
+    steps: ['send.step.tables', 'send.step.content'].map(k => t(k)),
     onClose,
     guard: { save: exp ? () => quickSave(ctx) : null },
     place: 'source',
@@ -61,13 +62,15 @@ async function showTables(ctx) {
   const tables = (schema.sourceTableIds || schema.tableIds).filter(isUserTable).filter(id => !(ctx.exp?.echange && schema.summary?.(id)));
   ctx.chosen = ctx.chosen.filter(table => tables.includes(table));
   const report = ctx.report = el('div', { class: 'report' });
-  const next = { label: t('common.next'), kind: 'btn-primary', disabled: !ctx.chosen.length, onClick: () => run(null, report, () => showColumns(ctx)) };
+  // Sans table cochée, « Continuer » est grisé et dit pourquoi.
+  const whyNot = () => (ctx.chosen.length ? '' : t('send.tables.pickFirst'));
+  const next = { label: t('common.next'), kind: 'btn-primary', why: whyNot(), onClick: () => run(null, report, () => showContent(ctx)) };
   const list = checkList({
     items: tables.map(id => ({ value: id, label: id, hint: summaryHint(schema, id) })), checked: ctx.chosen, label: t('send.step.tables'),
     onChange: (values) => {
       // Une table cochée ici n'est plus « ajoutée pour un lien » : elle repart de ses colonnes et de son filtre habituels.
       for (const table of values.filter(v => !ctx.chosen.includes(v))) for (const map of [ctx.extras, ctx.pulls, ctx.selected, ctx.filters]) map.delete(table);
-      ctx.chosen = values; next.disabled = !values.length; ctx.wizard.buttons([cancel, next]);
+      ctx.chosen = values; next.why = whyNot(); ctx.wizard.buttons([cancel, next]);
     },
   });
   ctx.wizard.show(0, [el('p', {}, t(ctx.exp ? 'send.edit.tables' : 'send.tables.help')), list, report, stepHelp(['s-tables']),
@@ -80,45 +83,54 @@ function summaryHint(schema, table) {
   return summary ? t('send.tables.summary', { source: summary.source || '?', by: summary.by.join(', ') || '—' }) : undefined;
 }
 
-// Fiche d'une table à l'étape Contenu : par défaut toutes ses colonnes et toutes ses lignes, dit
-// en une ligne ; deux boutons ouvrent le choix des colonnes et le filtre des lignes (ouverts
-// d'emblée quand l'export modifié les précise déjà). Une colonne Pièces jointes ne part que cochée
-// (ses fichiers partent page ouverte, et peuvent peser lourd) : le choix des colonnes est alors
-// ouvert. En bas de la fiche, `refs` reçoit les choix de ses colonnes Référence.
+// Quelques noms à la suite, puis « … » s'il y en a d'autres.
+const someNames = names => names.slice(0, NAMES_SHOWN).join(', ') + (names.length > NAMES_SHOWN ? ', …' : '');
+
+// La ligne d'une table : ce qui part (colonnes, lignes), ce qui ne part pas, par son nom (colonnes décochées, colonnes que
+// Grist ne laisse pas recopier), et ses colonnes Référence (les tables que leurs liens gardés ajoutent, sinon leur nombre).
+function tableSummary(ctx, schema, table, { usable, unsent }) {
+  const picked = ctx.selected.get(table);
+  const rows = filterSummary(ctx.filters.get(table));
+  const out = [...usable.filter(c => !picked.includes(c.id)), ...unsent].map(c => c.label);
+  const refs = ctx.exp?.echange ? [] : offersOf(ctx, schema).rows.filter(r => r.table === table);
+  const kept = [...new Set(refs.filter(r => r.link).map(r => r.target))];
+  return [
+    picked.length === usable.length ? t('send.columns.all', { n: picked.length }) : t('send.columns.some', { n: picked.length, total: usable.length }),
+    rows ? t('send.rows.filtered', { filter: rows }) : t('send.rows.all'),
+    out.length ? t('send.sum.out', { cols: someNames(out) }) : '',
+    kept.length ? t('send.sum.links', { tables: someNames(kept) }) : refs.length ? t('send.sum.text', { n: refs.length }) : '',
+  ].filter(Boolean).join(' · ');
+}
+
+// Fiche d'une table à l'étape Contenu : une ligne dit ce qui part et nomme ce qui ne part pas (voir tableSummary) ; deux boutons
+// ouvrent le choix des colonnes, avec les colonnes Référence de la table (`refs`, voir export-links.js), et le filtre des lignes.
+// Tout est replié à l'ouverture : l'étape tient en une ligne par table. Une colonne Pièces jointes ne part que cochée (ses
+// fichiers partent page ouverte, et peuvent peser lourd).
 function columnsBlock(ctx, schema, table, relayed) {
   const usable = exportableColumns(schema.columns(table));
   if (!ctx.selected.has(table)) ctx.selected.set(table, usable.filter(c => !isFileColumn(c)).map(c => c.id));
   const files = usable.filter(isFileColumn).map(c => c.label);
-  const unsent = unsentColumns(schema.columns(table)).map(c => `${c.label} · ${typeName(c.type)}`);
-  const summary = el('p', { class: 'small' });
-  const describe = () => {
-    const n = ctx.selected.get(table).length;
-    const filter = ctx.filters.get(table);
-    const rows = filterSummary(filter);
-    summary.textContent = `${n === usable.length ? t('send.columns.all', { n }) : t('send.columns.some', { n, total: usable.length })} · ${
-      rows ? t('send.rows.filtered', { filter: rows }) : t('send.rows.all')}`;
-  };
+  const unsent = unsentColumns(schema.columns(table));
+  const summary = el('p', { class: 'small table-sum' });
+  const describe = () => { summary.textContent = tableSummary(ctx, schema, table, { usable, unsent }); };
+  ctx.describes.push(describe);
+  const refs = el('div', { class: 'ref-slot' });
+  ctx.refSlots.set(table, refs);
   const columns = el('div', { class: 'form' },
     checkList({ items: usable.map(c => ({ value: c.id, label: columnLabel(c), hint: typeName(c.source), keywords: typeName(c.source) })), wide: true,
       checked: ctx.selected.get(table), label: table, onChange: (values) => { ctx.selected.set(table, values); describe(); if (ctx.refresh) ctx.refresh(); } }),
-    files.length ? el('p', { class: 'muted small' }, t('send.columns.files', { cols: files.join(', ') })) : null);
+    files.length ? el('p', { class: 'muted small' }, t('send.columns.files', { cols: files.join(', ') })) : null,
+    unsent.length ? message('info', t('send.columns.unsent', { cols: unsent.map(c => `${c.label} · ${typeName(c.type)}`).join(', ') })) : null,
+    refs);
   const editor = filterEditor({
     table, columns: usable, current: ctx.filters.get(table), labelOf: columnLabel,
     onChange: (filter) => { ctx.filters.set(table, filter); describe(); },
   });
-  const filtered = Boolean(filterSummary(ctx.filters.get(table)));
-  if (filtered) editor.load();
-  describe();
-  const refs = el('div', { class: 'ref-slot' }); // les colonnes Référence de la table (voir export-links.js)
-  ctx.refSlots.set(table, refs);
   return el('div', { class: 'form table-block' }, el('h3', {}, table),
     relayed ? message('info', t('send.columns.relay')) : null,
     schema.summary?.(table) ? message('info', t('send.columns.summary', { by: schema.summary(table).by.join(', ') })) : null, summary,
-    unsent.length ? message('info', t('send.columns.unsent', { cols: unsent.join(', ') })) : null,
-    el('div', { class: 'block-actions' },
-      togglePart(columns, t('send.columns.pick'), ctx.selected.get(table).length !== usable.length),
-      togglePart(editor.node, t('send.rows.pick'), filtered, editor.load)),
-    columns, editor.node, refs);
+    el('div', { class: 'block-actions' }, togglePart(columns, t('send.columns.pick'), false), togglePart(editor.node, t('send.rows.pick'), false, editor.load)),
+    columns, editor.node);
 }
 
 // Case « Envoyer aussi les futures colonnes que j'ajouterai » (voir new-columns.js) : décochée d'emblée, telle que l'export l'est pour un export
@@ -129,7 +141,7 @@ function autoColsBlock(ctx) {
     return null;
   }
   if (ctx.autoCols === undefined) ctx.autoCols = Boolean(ctx.exp?.autoCols);
-  const box = el('input', { type: 'checkbox', checked: ctx.autoCols, onchange: () => { ctx.autoCols = box.checked; } });
+  const box = el('input', { type: 'checkbox', checked: ctx.autoCols, onchange: () => { ctx.autoCols = box.checked; ctx.tellAdvanced(); } });
   return el('div', { class: 'opts auto-cols' }, withHelp(el('label', { class: 'check' }, box, t('send.autoCols')), t('send.autoCols.help'), t('send.autoCols')));
 }
 
@@ -162,7 +174,7 @@ async function elementsBlock(ctx, schema) {
   }
   const counts = elementCounts(schema, ctx.chosen, await fetchRows('_grist_Views_section'));
   const boxes = ELEMENTS.map(([key, name, count]) => {
-    const box = el('input', { type: 'checkbox', checked: ctx.elements[key], onchange: () => { ctx.elements[key] = box.checked; } });
+    const box = el('input', { type: 'checkbox', checked: ctx.elements[key], onchange: () => { ctx.elements[key] = box.checked; ctx.tellAdvanced(); } });
     return withHelp(el('label', { class: 'check' }, box, t(name), el('span', { class: 'muted small' }, ` · ${t(count, { n: counts[key] })}`)), t(`${name}.help`), t(name));
   });
   return el('div', { class: 'opts' }, ...boxes, formulasBox(ctx, counts.formulas));
@@ -172,22 +184,25 @@ async function elementsBlock(ctx, schema) {
 // de formule) : grisée, sauf si l'export les envoie déjà (on peut alors la décocher).
 function formulasBox(ctx, count) {
   const box = el('input', {
-    type: 'checkbox', checked: ctx.elements.formulas, disabled: !count && !ctx.elements.formulas,
+    type: 'checkbox', checked: ctx.elements.formulas,
     onchange: async () => {
       if (box.checked && !(await formulasWarning())) box.checked = false;
       ctx.elements.formulas = box.checked;
+      ctx.tellAdvanced();
     },
   });
+  const label = el('label', { class: 'check' }, box, t('send.el.formulas'), el('span', { class: 'muted small' }, ` · ${t('send.el.formulas.count', { n: count })}`),
+    el('span', { class: 'pill pill-pending badge' }, t('send.el.formulas.badge')));
   return el('div', { class: 'form formulas-box' },
-    withHelp(el('label', { class: 'check' }, box, t('send.el.formulas'), el('span', { class: 'muted small' }, ` · ${t('send.el.formulas.count', { n: count })}`),
-      el('span', { class: 'pill pill-pending badge' }, t('send.el.formulas.badge'))), t('send.el.formulas.help'), t('send.el.formulas')));
+    withHelp(lockBox(label, box, !count && !ctx.elements.formulas ? t('send.el.formulas.none') : ''), t('send.el.formulas.help'), t('send.el.formulas')));
 }
 
 // Le message avant d'envoyer des formules : du Python, que seul un propriétaire du document destinataire peut poser, après les
 // avoir lues.
 const formulasWarning = () => confirmDialog({
   title: t('send.formulas.title'), confirmLabel: t('send.formulas.confirm'), kind: 'btn-primary',
-  body: [el('p', {}, t('send.formulas.intro')), el('ul', {}, ['own', 'run', 'refused', 'initial', 'sandbox', 'slow'].map(k => el('li', {}, t(`send.formulas.${k}`))))],
+  body: [el('p', {}, t('send.formulas.intro')), el('p', {}, t('send.formulas.own'))],
+  details: el('ul', { class: 'small' }, ['run', 'refused', 'initial', 'sandbox', 'slow'].map(k => el('li', {}, t(`send.formulas.${k}`)))),
 });
 
 // Une section de l'étape Contenu : un titre, sa phrase, puis ses blocs.
@@ -206,37 +221,67 @@ function stepIntro() {
   return [el('div', { class: 'step-intro' }, el('p', {}, t('send.columns.help')), link), help];
 }
 
-// 2. Contenu : par question, ce qui part (les tables, leurs colonnes et leurs lignes, les Références de chaque table), ce qui accompagne
-// les données, et ce qui vaudra pour la suite. Un Échange n'a que la première (ses colonnes vont dans les deux sens).
-async function showColumns(ctx) {
+// « Réglage avancé » : ce qui accompagne les données et ce qui vaudra pour la suite. Rien n'y est coché d'emblée : replié, son
+// titre dit combien de réglages sont cochés (`ctx.tellAdvanced` le remet à jour) ; ouvert d'emblée quand l'export modifié en a.
+function advancedFold(ctx, elementsNode, auto) {
+  const count = el('span', { class: 'muted small' });
+  const ticked = () => Object.values(ctx.elements).filter(Boolean).length + (ctx.autoCols ? 1 : 0);
+  ctx.tellAdvanced = () => { count.textContent = ticked() ? t('send.adv.some', { n: ticked() }) : t('send.adv.none'); };
+  ctx.tellAdvanced();
+  return el('details', { class: 'adv', open: ticked() > 0 }, el('summary', {}, el('span', { class: 'adv-title' }, t('send.adv')), ' ', count),
+    section('send.sec.with', 'send.sec.with.sub', [elementsNode]), section('send.sec.next', null, [auto]));
+}
+
+// Le nom de l'export, en bas de l'étape Contenu : déjà rempli (le nom enregistré, sinon celui des tables), il suit les tables
+// cochées tant que la personne n'y a pas écrit (`ctx.name`).
+function nameField(ctx) {
+  const input = ctx.nameInput = el('input', {
+    type: 'text', class: 'input', id: 'gristsync-export-name', value: ctx.name ?? (ctx.exp ? ctx.exp.name : ctx.chosen.join(' + ')),
+    oninput: () => { ctx.name = input.value; },
+  });
+  return el('div', { class: 'form name-field' }, el('label', { for: 'gristsync-export-name' }, t('send.name')), input, el('p', { class: 'muted small' }, t('send.name.help')));
+}
+
+// Ce que le widget ajoute aux tables de l'export, celles ajoutées pour un lien comprises : la ligne suit les choix.
+function addsLine(schema) {
+  const node = el('p', { class: 'muted small' });
+  const show = (tables) => {
+    const adds = tables.flatMap(table => missingSyncColumns(schema.columns(table)).map(col => `${table}.${col}`));
+    if (!ownsSync(schema)) adds.push(t('send.check.sync'));
+    node.textContent = adds.length ? t('send.check.missing', { items: adds.join(', ') }) : '';
+    node.classList.toggle('hidden', !adds.length);
+  };
+  return { node, show };
+}
+
+// 2. Contenu, puis création (ou enregistrement) : c'est ici seulement que le widget écrit. Une ligne par table (ce qui part, ce
+// qui ne part pas ; colonnes, lignes et Références se déplient), le réglage avancé replié, le nom. Un Échange n'a pas de réglage
+// avancé (ses colonnes vont dans les deux sens) ; celui que ce document administre règle ici ce qu'il fait des changements reçus.
+async function showContent(ctx) {
   const schema = await readSchema();
   const relays = receivedDests(schema).map(d => d.dest);
   const report = ctx.report = el('div', { class: 'report' });
   ctx.refresh = null;
   ctx.refSlots = new Map(); // table de l'export -> emplacement de ses colonnes Référence, dans sa fiche
+  ctx.describes = []; // la ligne de chaque fiche, à redire quand un choix de Référence change
   const blocks = ctx.chosen.map(table => columnsBlock(ctx, schema, table, relays.includes(table)));
-  // Ce que le widget ajoute aux tables de l'export, celles ajoutées pour un lien comprises (la ligne suit les choix).
-  const addsNode = el('p', { class: 'muted small' });
-  const showAdds = (tables) => {
-    const adds = tables.flatMap(table => missingSyncColumns(schema.columns(table)).map(col => `${table}.${col}`));
-    if (!ownsSync(schema)) adds.push(t('send.check.sync'));
-    addsNode.textContent = adds.length ? t('send.check.missing', { items: adds.join(', ') }) : '';
-    addsNode.classList.toggle('hidden', !adds.length);
-  };
-  if (!linkSection(ctx, schema, showAdds)) showAdds(ctx.chosen);
+  const adds = addsLine(schema);
+  const onTables = (tables) => { adds.show(tables); for (const describe of ctx.describes) describe(); };
+  if (!linkSection(ctx, schema, onTables)) onTables(ctx.chosen);
   const removed = ctx.exp ? ctx.exp.tables.map(tb => tb.table).filter(table => !ctx.chosen.includes(table)) : [];
   const elementsNode = await elementsBlock(ctx, schema);
-  const next = () => {
-    if (ctx.chosen.some(table => !(ctx.selected.get(table) || []).length)) throw new Error('noColumn');
-    showName(ctx);
-  };
   const auto = autoColsBlock(ctx);
-  const dataBlocks = [removed.length ? message('warn', t('send.edit.removed', { tables: removed.join(', ') })) : null, ...blocks];
-  const sections = elementsNode ? [section('send.sec.data', 'send.sec.data.sub', dataBlocks), section('send.sec.with', 'send.sec.with.sub', [elementsNode]),
-    section('send.sec.next', null, [auto])] : dataBlocks;
-  ctx.wizard.show(1, [...stepIntro(), ...sections, addsNode, report], [
+  const hub = ctx.exp && ctx.exp.echange && !ctx.exp.retour;
+  const name = nameField(ctx);
+  const done = async () => {
+    if (ctx.chosen.some(table => !(ctx.selected.get(table) || []).length)) throw new Error('noColumn');
+    await save(ctx, ctx.nameInput.value.trim() || ctx.chosen.join(' + '), report);
+  };
+  ctx.wizard.show(1, [...stepIntro(), removed.length ? message('warn', t('send.edit.removed', { tables: removed.join(', ') })) : null, ...blocks,
+    hub ? rulesBlock(ctx) : null, elementsNode ? advancedFold(ctx, elementsNode, auto) : null, name, adds.node, report], [
     backButton(() => showTables(ctx)), cancel,
-    { label: t('common.next'), kind: 'btn-primary', onClick: () => run(null, report, next) }]);
+    { label: ctx.exp ? t('common.save') : t('send.create'), kind: 'btn-primary', onClick: () => run(null, report, done) }],
+  blocks[0] && blocks[0].querySelector('.block-actions button'));
 }
 
 // Échange administré ici : ce que ce document fait de chaque type de changement reçu des
@@ -259,18 +304,6 @@ function rulesBlock(ctx) {
   return el('div', { class: 'form table-block' }, withHelp(el('h3', {}, t('send.rules.title')), t('send.rules.help')), pickers, refusal);
 }
 
-// 3. Nom, puis création (ou enregistrement) : c'est ici seulement que le widget écrit.
-function showName(ctx) {
-  const fallback = ctx.chosen.join(' + ');
-  const nameInput = ctx.nameInput = el('input', { type: 'text', class: 'input', id: 'gristsync-export-name', value: ctx.exp ? ctx.exp.name : fallback });
-  const report = ctx.report = el('div', { class: 'report' });
-  const hub = ctx.exp && ctx.exp.echange && !ctx.exp.retour;
-  ctx.wizard.show(2, [el('label', { for: 'gristsync-export-name' }, t('send.name')), nameInput, el('p', { class: 'muted small' }, t('send.name.help')),
-    hub ? rulesBlock(ctx) : null, report], [
-    backButton(() => run(null, report, () => showColumns(ctx))), cancel,
-    { label: ctx.exp ? t('common.save') : t('send.create'), kind: 'btn-primary', onClick: () => run(null, report, () => save(ctx, nameInput.value.trim() || fallback, report)) }]);
-}
-
 // Les choix de la personne : par table, ses colonnes cochées et son filtre (saveChosenExport les écrit), les tables ajoutées
 // pour un lien (avec ce que la personne y prend : la colonne affichée seule, toute la table ou ses colonnes cochées) et les colonnes qui gardent leur lien.
 async function choicesOf(ctx) {
@@ -282,11 +315,11 @@ async function choicesOf(ctx) {
 }
 
 // « Enregistrer » de la fenêtre « Quitter ? » : ce qui est choisi à cet instant, sans passer par les étapes qui restent. Les choix
-// des étapes jamais ouvertes sont ceux de l'export enregistré (`showColumns` les pose). Une erreur reste affichée dans la fenêtre,
+// des étapes jamais ouvertes sont ceux de l'export enregistré (`showContent` les pose). Une erreur reste affichée dans la fenêtre,
 // qui reste « à enregistrer ».
 async function quickSave(ctx) {
   await run(null, ctx.report, async () => {
-    if (!ctx.elements) await showColumns(ctx);
+    if (!ctx.elements) await showContent(ctx);
     if (!ctx.chosen.length || ctx.chosen.some(table => !(ctx.selected.get(table) || []).length)) throw new Error('noColumn');
     await save(ctx, (ctx.nameInput && ctx.nameInput.value.trim()) || ctx.exp.name, ctx.report);
   });
@@ -302,7 +335,7 @@ async function save(ctx, name, report) {
 
 // Export créé : la fenêtre propose d'ajouter tout de suite une personne.
 async function showCreated({ wizard, onClose }, { name, created }) {
-  wizard.show(3, [message('ok', t('send.created', { name })), el('p', {}, t('send.created.next'))], [
+  wizard.show(DONE, [message('ok', t('send.created', { name })), el('p', {}, t('send.created.next'))], [
     laterButton(),
     { label: t('send.action.addPerson'), kind: 'btn-primary', onClick: () => { wizard.close(); recipientWizard(created, null, onClose); } }]);
 }
@@ -310,9 +343,9 @@ async function showCreated({ wizard, onClose }, { name, created }) {
 // Export modifié : webhooks renommés, tables changées renvoyées. Fenêtre fermée pendant le
 // renvoi, qui continue : l'onglet se redessine à la fin.
 async function showEdited({ exp, wizard, onClose }, { name, changed, report }) {
-  if (changed.length) wizard.show(3, [report, el('p', { class: 'muted small' }, t('send.load.background'))], closeButtons());
+  if (changed.length) wizard.show(DONE, [report, el('p', { class: 'muted small' }, t('send.load.background'))], closeButtons());
   const n = await finishEdit(exp, { name, changed }, progressTo(report));
   if (changed.length && !report.isConnected) return onClose && onClose();
   const saved = n === null ? message('info', t('send.load.queued')) : message('ok', n ? t('send.edit.saved', { n }) : t('send.edit.savedNone'));
-  return wizard.show(3, saved, closeButtons());
+  return wizard.show(DONE, saved, closeButtons());
 }

@@ -110,12 +110,12 @@ try {
       await snap(sv, 's04-export-filtre');
     });
     await attempt('formules', async () => {
+      await dlg().locator('details.adv > summary').click(); // « Réglage avancé », replié d'emblée
       await dlg().locator('.formulas-box input[type=checkbox]').check();
       await snap(sv, 's05-export-formules');
       await sv.page.keyboard.press('Escape');
     });
-    await nextBtn(sv).click();
-    await dlg().locator('#gristsync-export-name').waitFor();
+    await dlg().locator('#gristsync-export-name').scrollIntoViewIfNeeded(); // le nom est en bas de la même étape
     await snap(sv, 's06-export-nom');
     await nextBtn(sv).click();
     await dlg().locator('.msg-ok').waitFor({ timeout: 60000 });
@@ -252,6 +252,7 @@ try {
     await snap(sv, 's22-modifier-confirmation');
     await nextBtn(sv).click(); // « Continuer »
     await dlg().locator('.table-block').first().waitFor({ timeout: 30000 });
+    await dlg().locator('details.adv:not([open]) > summary').click({ timeout: 2000 }).catch(() => {}); // « Réglage avancé »
     await dlg().getByRole('checkbox', { name: /colonnes que j.ajouterai|columns I add/ }).check();
     await sv.page.keyboard.press('Escape');
     await sleep(300);

@@ -12,7 +12,7 @@ import {
 import { sourceLine } from './source-line.js';
 import { confirmFit, confirmNewTables, confirmOutgoing, destField, mappingBlock } from './dest.js';
 import {
-  backButton, cancelButton, closeButtons, codeField, confirmDialog, controlLine, el, laterButton, message, openWizard, run, versionNote, withHelp,
+  backButton, brief, cancelButton, closeButtons, codeField, confirmDialog, controlLine, el, laterButton, message, openWizard, run, versionNote, withHelp,
 } from '../ui.js';
 import { handoffButton, roleGuide } from '../guide.js';
 import { receptionOptions } from './options.js';
@@ -92,7 +92,7 @@ async function showRelink(ctx, known, invitation) {
   const reinforcing = await isUnsignedReception(known);
   const report = el('div', { class: 'report' });
   const relink = async () => showLink(ctx, await relinkReception(known, invitation), message('info', t(reinforcing ? 'recv.relink.renf' : 'recv.relink')));
-  const asked = message('info', t(reinforcing ? 'recv.relink.confirm.renf' : 'recv.relink.confirm', { name: known.note.name, journal: known.journal }));
+  const asked = message('info', brief(reinforcing ? 'recv.relink.confirm.renf' : 'recv.relink.confirm', { name: known.note.name, journal: known.journal }));
   ctx.wizard.show(STEP.dest, [asked, sourceFiche(invitation, ctx.origin), report],
     [back(() => showCode(ctx)), cancel, { label: t(reinforcing ? 'recv.relink.ok.renf' : 'recv.relink.ok'), kind: 'btn-primary', onClick: () => run(null, report, relink) }]);
 }
@@ -161,7 +161,7 @@ function showColumns(ctx, invitation, plans, schema) {
     if (invitation.mode === 'echange' && !(await confirmOutgoing(schema, plans.map(p => p.dest), shareText(invitation.share)))) return null;
     return create(ctx, invitation, plans);
   };
-  ctx.wizard.show(STEP.dest, [el('p', {}, t('recv.existing')), ...blocks.map(b => b.block.node), report, stepHelp(['t-dest'])], [
+  ctx.wizard.show(STEP.dest, [el('p', {}, brief('recv.existing')), ...blocks.map(b => b.block.node), report, stepHelp(['t-dest'])], [
     back(() => showDest(ctx, invitation)),
     { label: t('recv.create'), kind: 'btn-primary', onClick: () => run(null, report, next) },
   ]);
@@ -185,7 +185,7 @@ async function showLink(ctx, group, intro = null) {
   const report = el('div', { class: 'report' });
   const where = await formWhere(group.journal);
   const made = ctx.made && ctx.made.journal === group.journal ? ctx.made : null;
-  ctx.wizard.show(STEP.link, [intro, el('p', {}, t('recv.link.help', { where, n: group.note.tables.length })),
+  ctx.wizard.show(STEP.link, [intro, el('p', {}, brief('recv.link.help', { where, n: group.note.tables.length })),
     message('info', t('recv.link.leave')), ...linkFigures(), input, report, roleGuide({ you: 'target', mode: flowOf(group.note), current: 2 })],
   [made ? back(() => run(null, report, () => undoCreate(ctx, made))) : null, laterButton(),
     { label: t('recv.link.check'), kind: 'btn-primary', onClick: () => run(null, report, () => showReply(ctx, group, input.value)) }].filter(Boolean));
@@ -215,7 +215,7 @@ async function showReply(ctx, { journal, note }, link) {
   ctx.wizard.show(STEP.reply, [message('ok', t('recv.link.ok')), el('p', {}, t('recv.reply.help')), codeField(code),
     controlLine(t('recv.reply.code'), control), onTab,
     handoffButton('source', flow, 3, code),
-    message('info', t('recv.keepOpen'), t('recv.keepOpen.title')),
+    message('info', brief('recv.keepOpen'), t('recv.keepOpen.title')),
     stepHelp(['t-reply', 's-reply', 's-load', 't-daily']), roleGuide({ you: 'target', mode: flow, current: 3 })],
   [back(() => showLink(ctx, { journal, note })), ...closeButtons()]);
 }

@@ -2,7 +2,7 @@
 // cochées d'emblée ; et, à part, les formules (Python, voir engine/logic/column-formulas.js) : décochées, réservées aux
 // propriétaires, avec la liste de chaque formule lue (ce qu'elle remplace, ce qui s'oppose à la poser) et une case « J'ai lu »
 // sans laquelle le bouton reste grisé. Rend les éléments choisis (un Set), ou null si la personne renonce.
-import { el, message, openModal } from '../ui.js';
+import { el, lockBox, message, openModal } from '../ui.js';
 import { t } from '../i18n.js';
 
 // Texte de l'état d'une formule : posée d'office, déjà là, ou refusée (avec ses raisons).
@@ -27,6 +27,8 @@ export function restyleDialog({ name, kinds, owner, formulas }) {
     let answered = false;
     let read = false;
     const refresh = () => modal.setButtons(buttons());
+    // « Reprendre » est grisé, et dit pourquoi : rien de coché, ou les formules pas encore lues.
+    const whyNot = () => (!chosen.size ? t('recv.restyle.pickFirst') : chosen.has('formulas') && !read ? t('common.tickFirst', { box: t('recv.formulas.read') }) : '');
     const boxes = plain.map((kind) => {
       const box = el('input', { type: 'checkbox', checked: true, onchange: () => { if (box.checked) chosen.add(kind); else chosen.delete(kind); refresh(); } });
       return el('label', { class: 'check' }, box, t(`recv.restyle.${kind}`));
@@ -40,15 +42,16 @@ export function restyleDialog({ name, kinds, owner, formulas }) {
       if (!kinds.includes('formulas')) return null;
       if (!owner) return el('p', { class: 'muted small' }, t('recv.restyle.formulas.owner'));
       const box = el('input', {
-        type: 'checkbox', checked: false, disabled: !todo,
+        type: 'checkbox', checked: false,
         onchange: () => { if (box.checked) chosen.add('formulas'); else chosen.delete('formulas'); panel.classList.toggle('hidden', !box.checked); refresh(); },
       });
-      return el('div', { class: 'form formulas-box' }, el('label', { class: 'check' }, box, t('recv.restyle.formulas'),
-        el('span', { class: 'muted small' }, ` · ${todo ? t('recv.formulas.count', { n: todo }) : t('recv.formulas.none')}`)), panel);
+      const label = el('label', { class: 'check' }, box, t('recv.restyle.formulas'),
+        el('span', { class: 'muted small' }, ` · ${todo ? t('recv.formulas.count', { n: todo }) : t('recv.formulas.none')}`));
+      return el('div', { class: 'form formulas-box' }, lockBox(label, box, todo ? '' : t('recv.formulas.noneWhy')), panel);
     };
     const buttons = () => [
       { label: t('common.cancel'), onClick: (m) => { answered = true; resolve(null); m.close(); } },
-      { label: t('recv.restyle.confirm'), kind: 'btn-primary', disabled: !chosen.size || (chosen.has('formulas') && !read), onClick: (m) => { answered = true; resolve(new Set(chosen)); m.close(); } },
+      { label: t('recv.restyle.confirm'), kind: 'btn-primary', why: whyNot(), onClick: (m) => { answered = true; resolve(new Set(chosen)); m.close(); } },
     ];
     const modal = openModal({
       title: t('recv.restyle.title', { name }), width: 720, buttons: buttons(),

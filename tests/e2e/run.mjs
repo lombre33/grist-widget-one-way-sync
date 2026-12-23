@@ -207,7 +207,7 @@ async function accessSteps() {
   await widget().getByText('Le widget a besoin de l’accès complet au document', { exact: false }).waitFor();
   assert.equal(await help.locator('img').count(), 3, 'trois captures du réglage');
   assert.ok(await help.locator('img').evaluateAll(imgs => Promise.all(imgs.map(i => i.decode().then(() => i.naturalWidth > 0)))).then(all => all.every(Boolean)), 'captures chargées');
-  assert.ok(await widget().locator('[data-tab]').evaluateAll(tabs => tabs.every(tab => tab.disabled)), 'onglets grisés tant que l’accès manque');
+  assert.ok(await widget().locator('[data-tab]').evaluateAll(tabs => tabs.every(tab => tab.getAttribute('aria-disabled') === 'true' && tab.title)), 'onglets grisés, avec leur raison, tant que l’accès manque');
   assert.equal(await widget().getByRole('button', { name: 'Recharger la page' }).count(), 1);
   await page.locator('.test-right-opener').click();
   await page.locator('.test-config-widget-access-accept').click();
@@ -294,7 +294,7 @@ const widgetCode = `http://localhost:${WIDGET_PORT}`;
 page.on('pageerror', (e) => { if ((e.stack || '').includes(widgetCode)) errors.push(`${e.message} (pageerror) [après : ${lastStep.slice(0, 70)}]`); });
 await page.goto(`${env.grist}/test/login?username=${env.email}&name=Test&next=${env.grist}/`);
 
-const { widget, button, dialog, dialogButton, moreActions, openWidget, testLink, pasteReply, acceptInvitation } = gestures({ page, env });
+const { widget, button, dialog, dialogButton, moreActions, openColumns, openAdvanced, openWidget, testLink, pasteReply, acceptInvitation } = gestures({ page, env });
 // Ouvre la page du widget, puis son onglet `name` (voir pickTab : un clic donné trop tôt serait perdu).
 async function openWidgetTab(url, name) {
   await openWidget(url);
@@ -344,7 +344,6 @@ try {
     await dialog().getByRole('checkbox', { name: table }).check();
     await dialogButton('Continuer').click();
     await columns();
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill(name);
     await dialogButton('Créer l’export').click();
   }
@@ -821,7 +820,6 @@ try {
     await openWidget(a.url);
     await button('Modifier').click();
     await dialogButton('Continuer').click();
-    await dialogButton('Continuer').click();
     await dialog().getByText('Changements reçus des participants').waitFor();
     assert.ok(!(await dialog().getByText('En cas de refus').isVisible()), 'le refus ne se règle que si un changement n\'est pas accepté d\'office');
     await pick('Ligne modifiée', 'À valider');
@@ -944,7 +942,7 @@ try {
     // Modifier l'export : on peut en sortir à chaque étape (Annuler, croix, Échap) sans aller jusqu'au bout. Après un changement,
     // la fenêtre « Quitter ? » propose d'abandonner ou d'enregistrer tel quel.
     const autoCols = () => dialog().getByRole('checkbox', { name: 'Envoyer aussi les futures colonnes que j’ajouterai à ces tables' });
-    const editColumns = async () => { await button('Modifier').click(); await dialogButton('Continuer').click(); await autoCols().waitFor(); };
+    const editColumns = async () => { await button('Modifier').click(); await dialogButton('Continuer').click(); await openAdvanced(); await autoCols().waitFor(); };
     await editColumns();
     await page.keyboard.press('Escape');
     await dialog().waitFor({ state: 'detached' });
@@ -998,6 +996,8 @@ try {
     await moreActions();
     await button('Effacer l’historique').click();
     await dialog().getByText(/L’historique affiché sur la carte repart de zéro/).waitFor();
+    assert.ok(!(await dialog().getByText(/L’historique propre à Grist/).isVisible()), 'le reste est replié sous « Détails »');
+    await dialog().locator('summary', { hasText: 'Détails' }).click();
     await dialog().getByText(/L’historique propre à Grist/).waitFor();
     await dialogButton('Annuler').click();
     await dialog().waitFor({ state: 'detached' });
@@ -1271,8 +1271,10 @@ try {
     // « Annuler » n'ajoute rien.
     await add.click();
     await dialog().getByText('Ajouter le widget à la page d’une table reçue').waitFor();
-    await dialog().getByText(/Un seul widget ouvert suffit pour tout le document/).waitFor();
     await dialog().getByText(/Grist demandera ensuite l’accès complet pour cette nouvelle section/).waitFor();
+    // Le reste est replié sous « Détails ».
+    await dialog().locator('summary', { hasText: 'Détails' }).click();
+    await dialog().getByText(/Un seul widget ouvert suffit pour tout le document/).waitFor();
     await shot('45-cible-ajouter-widget-fenetre', 'modal');
     await dialogButton('Annuler').click();
     await dialog().waitFor({ state: 'detached' });
@@ -1322,7 +1324,6 @@ try {
     await button('Nouvel export').click();
     await dialog().getByRole('checkbox', { name: 'Fiches' }).check();
     await dialog().getByRole('checkbox', { name: 'Dossiers' }).check();
-    await dialogButton('Continuer').click();
     await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Deux tables');
     await dialogButton('Créer l’export').click();
@@ -1400,6 +1401,8 @@ try {
       await button('Accepter une invitation').click();
       await dialog().locator('textarea.code').first().fill(newCode);
       await dialogButton('Continuer').click();
+      await dialog().getByText(/Cette invitation renforce sa sécurité\s:\sla même réception reprend/).waitFor();
+      await dialog().locator('summary', { hasText: 'En savoir plus' }).first().click();
       await dialog().getByText(/n’avait pas encore de clé de signature/).waitFor();
       await dialogButton('Renforcer la sécurité').click();
       const forms = await publishedForms(dst.doc);
@@ -1547,11 +1550,10 @@ try {
     ]);
     const dst = await newDocWithWidget('Types CIBLE');
     await startExport(src, 'Fiches', 'Types', async () => {
-      await dialog().getByText(/Ne part pas \(Binaire/).waitFor({ timeout: 30000 });
-      const text = await dialog().innerText();
-      assert.match(text, /Ne part pas \(Binaire\s·\sBinaire \(Blob\)\)/, 'le Blob est dit, avec son type');
+      await dialog().getByText(/ne part pas\s:\s.*Binaire/).waitFor({ timeout: 30000 }); // la ligne de la table le nomme sans rien ouvrir
       assert.equal(await dialog().getByRole('checkbox', { name: 'Binaire' }).count(), 0, 'et n\'a pas de case');
       await dialogButton('Choisir les colonnes').click();
+      assert.match(await dialog().innerText(), /Ne part pas \(Binaire\s·\sBinaire \(Blob\)\)/, 'le Blob est dit, avec son type');
       assert.equal(await dialog().getByRole('checkbox', { name: 'Binaire' }).count(), 0, 'ni dans la liste des colonnes');
       assert.ok(await dialog().getByRole('checkbox', { name: /^Rang/ }).isChecked(), 'un rang part comme un nombre');
     });
@@ -1639,18 +1641,24 @@ try {
     if (process.env.SHOTS) await card.screenshot({ path: join(process.env.SHOTS, 'carte-a-jour.png') });
     step('Fraîcheur : la carte de réception dit d\'abord « Vos tables sont à jour », avant le conseil sur la page du widget');
 
-    // La table d'état : proposée en bas de l'onglet, créée seulement après confirmation.
+    // La table d'état : proposée dans les Réglages (« Pour ce document »), créée seulement après confirmation.
     const TABLE = 'Synchro_Etat';
     const tableIds = async () => (await api('GET', `/docs/${dst.doc}/tables`)).tables.map(tb => tb.id);
-    const offer = () => widget().locator('[data-status-table="none"]').getByRole('button', { name: 'Créer la table d’état' });
+    const settings = () => widget().getByRole('dialog', { name: 'Réglages' });
+    const asked = title => widget().getByRole('dialog', { name: title });
+    await widget().locator('#settings').click();
+    await settings().getByText('Pour moi, sur ce navigateur').waitFor();
+    await settings().getByText('Pour ce document').waitFor();
+    const offer = () => settings().locator('[data-status-table="none"]').getByRole('button', { name: 'Créer la table d’état' });
     await offer().click();
-    await dialog().getByText(/Grist la calcule lui-même, même quand la page du widget est fermée/).waitFor();
-    await dialogButton('Annuler').click();
+    await asked('Créer la table d’état ?').getByText(/qui disent si vos tables sont à jour, même quand la page du widget est fermée/).waitFor();
+    await asked('Créer la table d’état ?').getByRole('button', { name: 'Annuler', exact: true }).click();
     assert.equal((await tableIds()).includes(TABLE), false, 'Annuler ne crée rien');
     await offer().click();
-    await dialogButton('Créer la table d’état').click();
-    await widget().getByText(/Table\s«\sSynchro_Etat\s»\scréée/).waitFor({ timeout: 60000 });
-    await widget().locator('[data-status-table="own"]').waitFor();
+    await asked('Créer la table d’état ?').getByRole('button', { name: 'Créer la table d’état', exact: true }).click();
+    await settings().getByText(/Table\s«\sSynchro_Etat\s»\scréée/).waitFor({ timeout: 60000 });
+    await settings().locator('[data-status-table="own"]').waitFor();
+    await settings().getByRole('button', { name: 'Fermer', exact: true }).click();
     const row = async () => (await records(dst.doc, TABLE))[0];
     const first = await row();
     assert.deepEqual([first.Reception, first.Tables, first.Etat, first.En_attente, first.Journal.startsWith('Journal_')], ['Annuaire', 'Fiches', 'À jour', 0, true]);
@@ -1699,9 +1707,12 @@ try {
 
     // Retrait : la table et sa page partent, la réception continue.
     await openWidgetTab(dst.url, 'Recevoir');
-    await widget().locator('[data-status-table="own"]').getByRole('button', { name: 'Retirer la table d’état' }).click();
-    await dialogButton('Retirer la table d’état').click();
-    await widget().getByText(/Table\s«\sSynchro_Etat\s»\sretirée/).waitFor({ timeout: 60000 });
+    await widget().locator('#settings').click();
+    await settings().locator('[data-status-table="own"]').getByRole('button', { name: 'Retirer la table d’état' }).click();
+    await asked('Retirer la table d’état ?').getByRole('button', { name: 'Retirer la table d’état', exact: true }).click();
+    await settings().getByText(/Table\s«\sSynchro_Etat\s»\sretirée/).waitFor({ timeout: 60000 });
+    await settings().locator('[data-status-table="none"]').waitFor();
+    await settings().getByRole('button', { name: 'Fermer', exact: true }).click();
     assert.equal((await tableIds()).includes(TABLE), false);
     assert.equal((await meta('_grist_Views')).some(v => v.name === 'État des réceptions'), false, 'sa page est partie avec elle');
     await applyActions(src.doc, [['AddRecord', 'Fiches', null, { Nom: 'Xavier', Ville: 'Agen' }]]);
@@ -1734,10 +1745,9 @@ try {
     await box.check();
     await dialogButton('Continuer').click();
     await dialog().getByText(/Table de résumé de Grist \(regroupement\s:\sVille\)/).waitFor();
-    await dialog().getByRole('button', { name: 'Choisir les colonnes' }).first().click();
+    await openColumns();
     assert.equal(await dialog().getByRole('checkbox', { name: /^group\b/ }).count(), 0, 'la liste des lignes résumées (group) n\'est pas offerte');
     for (const name of ['Ville', 'count', 'Montant']) assert.equal(await dialog().getByRole('checkbox', { name: new RegExp(`^${name}\\b`) }).first().isChecked(), true, `${name} est cochée`);
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Résumé');
     await dialogButton('Créer l’export').click();
     await dialog().getByText('Export « Résumé » créé.').waitFor({ timeout: 120000 });
@@ -1795,7 +1805,6 @@ try {
     await button('Nouvel export').click();
     await dialog().getByRole('checkbox', { name: SUMMARY }).check();
     await dialogButton('Continuer').click();
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Résumé seul');
     await dialogButton('Créer l’export').click();
     await dialog().getByText('Export « Résumé seul » créé.').waitFor({ timeout: 120000 });
@@ -1818,7 +1827,6 @@ try {
     const card = widget().locator('article.card', { hasText: 'Résumé' }).filter({ hasNotText: 'Résumé seul' });
     await card.getByRole('button', { name: 'Modifier', exact: true }).click();
     await dialog().getByRole('checkbox', { name: SUMMARY2 }).check();
-    await dialogButton('Continuer').click();
     await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré\s:/).waitFor({ timeout: 120000 });
@@ -1848,8 +1856,9 @@ try {
       await openWidget(src.url);
       await button('Modifier').click();
       await dialogButton('Continuer').click();
+      await dialog().getByText(new RegExp(`ne part pas\\s:\\s.*${id}`)).waitFor(); // la ligne de la table nomme la colonne qui ne part pas
+      await openColumns();
       await dialog().getByRole('checkbox', { name: id }).first().check();
-      await dialogButton('Continuer').click();
       await dialogButton('Enregistrer').click();
       await dialog().getByText(/Enregistré\s:/).waitFor();
       await dialogButton('Fermer').click();
@@ -1876,9 +1885,8 @@ try {
     await openWidget(src.url);
     await button('Modifier').click();
     await dialogButton('Continuer').click();
-    await dialogButton('Choisir les colonnes').click();
+    await openColumns();
     await dialog().getByRole('checkbox', { name: 'Ville' }).first().uncheck();
-    await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré\s:/).waitFor();
     await dialogButton('Fermer').click();
@@ -2140,8 +2148,11 @@ try {
     assert.ok(await dialog().getByRole('checkbox', { name: 'Commune' }).first().isChecked(), 'la colonne renommée est déjà celle de l\'export');
     const auto = dialog().getByRole('checkbox', { name: 'Envoyer aussi les futures colonnes que j’ajouterai à ces tables' });
     assert.ok(!(await auto.isChecked()), 'décochée d\'emblée : une colonne ajoutée ne part pas sans accord');
+    assert.ok(!(await auto.isVisible()), 'repliée sous « Réglage avancé »');
+    await dialog().getByText('rien n’est coché').waitFor();
+    await openAdvanced();
     await auto.check();
-    await dialogButton('Continuer').click();
+    await dialog().getByText('1 réglage coché').waitFor();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré\s:/).waitFor({ timeout: 90000 });
     await dialogButton('Fermer').click();
@@ -2381,6 +2392,10 @@ try {
     await dialogButton('Continuer').click();
     const refRow = key => dialog().locator(`[data-ref="${key}"]`);
     const keeps = async key => refRow(key).getByLabel('Garder le lien').isChecked();
+    // Repliée, la ligne de la table dit déjà ses Références : les liens gardés (vers les tables cochées), sinon le texte.
+    await dialog().locator('.table-block', { hasText: 'Gens' }).first().getByText(/liens gardés vers\s:\sVilles, Gens/).waitFor();
+    assert.ok(!(await refRow('Gens.Lieu').isVisible()), 'les Références sont repliées avec les colonnes de leur table');
+    await openColumns();
     assert.ok(await keeps('Gens.Lieu') && await keeps('Gens.Chef'), 'liens gardés d\'emblée quand la table visée est cochée');
     assert.ok(!(await keeps('Gens.Equipes')), 'Services n\'est pas cochée : les valeurs seules, rien ne s\'ajoute sans le choix');
     assert.equal(await dialog().locator('.table-added').count(), 0);
@@ -2421,7 +2436,6 @@ try {
     await dialog().locator('.table-added').waitFor({ state: 'detached' });
     await refRow('Gens.Equipes').getByLabel('Garder le lien').check();
     await dialog().locator('.table-added', { hasText: 'Services' }).waitFor();
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Annuaire');
     await dialogButton('Créer l’export').click();
     const code = await plainInvitation();
@@ -2484,8 +2498,9 @@ try {
     await button('Modifier').click();
     await dialogButton('Continuer').click();
     assert.ok(await keeps('Gens.Lieu') && await keeps('Gens.Equipes'), 'export modifié : tels que l\'export les a enregistrés');
+    await dialog().getByText(/liens gardés vers\s:\s/).first().waitFor(); // la ligne de la table le dit sans rien ouvrir
+    await openColumns();
     await refRow('Gens.Lieu').getByLabel('Envoyer seulement le texte').check();
-    await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré/).waitFor({ timeout: 60000 });
     await dialogButton('Fermer').click();
@@ -2502,8 +2517,8 @@ try {
     await openWidget(src.url);
     await button('Modifier').click();
     await dialogButton('Continuer').click();
+    await openColumns();
     await refRow('Gens.Lieu').getByLabel('Garder le lien').check();
-    await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré/).waitFor({ timeout: 60000 });
     await dialogButton('Fermer').click();
@@ -2528,9 +2543,9 @@ try {
     await button('Nouvel export').click();
     await dialog().getByRole('checkbox', { name: 'Gens' }).check();
     await dialogButton('Continuer').click();
+    await openColumns();
     await refRow('Gens.Equipes').getByLabel('Garder le lien').check();
     await dialog().locator('.table-added', { hasText: 'Services' }).getByLabel(/Toute la table \(2 colonnes\)/).check();
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Annuaire complet');
     await dialogButton('Créer l’export').click();
     const wholeCode = await plainInvitation();
@@ -2586,11 +2601,11 @@ try {
     const elements = dialog().locator('.opts', { hasText: 'Mise en forme des colonnes' });
     const send = dialog().getByRole('checkbox', { name: 'Ordre et colonnes cachées de la page' });
     assert.ok(!(await send.isChecked()), 'décochée d\'emblée : elle change l\'affichage chez le destinataire');
+    await openAdvanced();
     assert.match(await elements.innerText(), /1\stable concernée/);
     await send.check();
     if (process.env.SHOTS) await dialog().screenshot({ path: join(process.env.SHOTS, 'mise-en-page-1-case.png') });
     await shot('40-source-ordre-colonnes', 'modal');
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Budget');
     await dialogButton('Créer l’export').click();
     const code = await plainInvitation();
@@ -2666,11 +2681,15 @@ try {
     await button('Nouvel export').click();
     await dialog().getByRole('checkbox', { name: 'Budget' }).check();
     await dialogButton('Continuer').click();
-    // Les éléments envoyés avec les données sont tous visibles sous leur titre ; chacun a sa case, décochée d'emblée (17 novembre : ce qui n'est pas coché ne part pas).
+    // Les éléments envoyés avec les données sont rangés sous « Réglage avancé », replié tant que rien n'y est coché ; ouvert, tous
+    // sont visibles sous leur titre, chacun avec sa case, décochée d'emblée (ce qui n'est pas coché ne part pas).
     const elements = dialog().locator('.opts', { hasText: 'Mise en forme des colonnes' });
-    await dialog().getByRole('heading', { name: 'Envoyé avec les données' }).waitFor();
     const send = dialog().getByRole('checkbox', { name: 'Mise en forme des colonnes' });
-    assert.ok(await send.isVisible(), 'visible sans rien ouvrir');
+    await dialog().getByText('rien n’est coché').waitFor();
+    assert.ok(!(await send.isVisible()), 'replié d\'emblée : rien n\'y est coché');
+    await openAdvanced();
+    await dialog().getByRole('heading', { name: 'Envoyé avec les données' }).waitFor();
+    assert.ok(await send.isVisible(), 'visible une fois le réglage avancé ouvert');
     for (const name of ['Mise en forme des colonnes', 'Descriptions des colonnes', 'Descriptions des tables', 'Ordre et colonnes cachées de la page', 'Formules des colonnes']) {
       assert.ok(!(await dialog().getByRole('checkbox', { name }).isChecked()), `« ${name} » est décochée d'emblée pour un nouvel export`);
     }
@@ -2680,7 +2699,7 @@ try {
     await dialog().getByRole('checkbox', { name: 'Descriptions des tables' }).check();
     assert.match(await dialog().locator('.pill', { hasText: 'demande confirmation' }).innerText(), /demande confirmation/, 'la pastille des formules le dit avant le clic');
     assert.match(await elements.innerText(), /2\scolonnes concernées/, 'chaque case dit combien de colonnes sont concernées');
-    await dialogButton('Continuer').click();
+    await dialog().getByText('3 réglages cochés').waitFor();
     await dialog().getByLabel('Nom de l’export').fill('Budget');
     await dialogButton('Créer l’export').click();
     const code = await plainInvitation();
@@ -2774,12 +2793,13 @@ try {
     await openWidget(src.url);
     await button('Modifier').click();
     await dialogButton('Continuer').click();
+    await dialog().getByText('3 réglages cochés').waitFor();
     for (const name of ['Mise en forme des colonnes', 'Descriptions des colonnes', 'Descriptions des tables']) {
       const again = dialog().getByRole('checkbox', { name });
+      assert.ok(await again.isVisible(), 'le réglage avancé est ouvert d\'emblée quand l\'export y a des cases cochées');
       assert.ok(await again.isChecked(), 'export modifié : telle que l\'export l\'est déjà');
       await again.uncheck();
     }
-    await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré/).waitFor({ timeout: 60000 });
     await dialogButton('Fermer').click();
@@ -2816,15 +2836,19 @@ try {
     await dialogButton('Continuer').click();
     // La case ferme la liste des éléments : décochée d'emblée, elle dit combien de colonnes sont concernées.
     const box = dialog().getByRole('checkbox', { name: /Formules des colonnes/ });
+    await openAdvanced();
     await box.waitFor({ timeout: 30000 });
-    assert.ok(await box.isVisible(), 'visible sans rien ouvrir');
     assert.ok(!(await box.isChecked()), 'décochée d\'emblée, même pour un nouvel export');
     assert.match(await dialog().locator('.formulas-box').innerText(), /3\sformules/, 'deux formules de colonne et une formule par défaut');
     const warning = widget().getByRole('dialog', { name: 'Envoyer aussi les formules ?' });
     await box.click();
     await warning.waitFor();
     assert.match(await warning.innerText(), /code Python/);
-    assert.match(await warning.innerText(), /seul un propriétaire du document destinataire/);
+    assert.match(await warning.innerText(), /un propriétaire du document destinataire lit chaque formule/);
+    assert.doesNotMatch(await warning.innerText(), /refuse d’office une formule trop longue/, 'le détail est replié');
+    await warning.locator('summary', { hasText: 'Détails' }).click();
+    await warning.getByText(/refuse d’office une formule trop longue/).waitFor();
+    await warning.locator('summary', { hasText: 'Détails' }).click();
     if (process.env.SHOTS) await warning.screenshot({ path: join(process.env.SHOTS, 'formules-1-source-message.png') }); // SHOTS=<dossier> : captures de contrôle
     await shot('42-source-formules-message', 'modal');
     await warning.getByRole('button', { name: 'Annuler', exact: true }).click();
@@ -2832,7 +2856,6 @@ try {
     await box.click();
     await warning.getByRole('button', { name: 'Envoyer les formules', exact: true }).click();
     assert.ok(await box.isChecked(), 'cochée après le message');
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Budget');
     await dialogButton('Créer l’export').click();
     const code = await plainInvitation();
@@ -2904,7 +2927,6 @@ try {
     const again = dialog().getByRole('checkbox', { name: /Formules des colonnes/ });
     assert.ok(await again.isChecked(), 'export modifié : telle que l\'export l\'est déjà');
     await again.uncheck();
-    await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/Enregistré/).waitFor({ timeout: 60000 });
     await dialogButton('Fermer').click();
@@ -2943,6 +2965,8 @@ try {
     const ids = [await upload(src.doc, 'bonjour.txt', small), await upload(src.doc, 'gros.bin', big), await upload(src.doc, 'copie.txt', small)];
     await applyActions(src.doc, [['BulkUpdateRecord', 'Dossiers', [1, 2, 3], { Piece: ids.map(id => ['L', id]) }]]);
     await startExport(src, 'Dossiers', 'Dossiers', async () => {
+      await dialog().getByText(/ne part pas\s:\sPiece/).waitFor(); // repliée, la ligne de la table nomme la colonne qui ne part pas
+      await openColumns();
       await dialog().getByText(/Pièces jointes \(Piece\)\s:\scochez-les pour les envoyer/).waitFor();
       await dialog().getByRole('checkbox', { name: /Piece/ }).check();
       await shot('25-source-pieces-jointes', 'modal');
@@ -3024,6 +3048,8 @@ try {
     const ids = [await upload(a.doc, 'bonjour.txt', hello), await upload(a.doc, 'moyen.bin', medium)];
     await applyActions(a.doc, [['BulkUpdateRecord', 'Dossiers', [1, 2], { Piece: ids.map(id => ['L', id]) }]]);
     await startExport(a, 'Dossiers', 'Partage', async () => {
+      await dialog().getByText(/ne part pas\s:\sPiece/).waitFor(); // repliée, la ligne de la table nomme la colonne qui ne part pas
+      await openColumns();
       await dialog().getByText(/Pièces jointes \(Piece\)\s:\scochez-les pour les envoyer/).waitFor();
       await dialog().getByRole('checkbox', { name: /Piece/ }).check();
     });
@@ -3259,7 +3285,7 @@ try {
     await openWidgetTab(mine.url, 'Envoyer');
     await button('Supprimer').click();
     await dialogButton('Supprimer').click();
-    await widget().getByText(/^Aucun export\./).waitFor({ timeout: 30000 });
+    await widget().getByText(/^Aucun export pour l’instant/).waitFor({ timeout: 30000 });
     assert.ok((await records(mine.doc, '_grist_Tables')).some(tb => tb.tableId === 'Synchro'), 'la table sur laquelle est posé le widget reste');
     assert.equal((await records(mine.doc, 'Synchro')).filter(r => r.Synchro_Type !== 'charge').length, 0, 'sans ligne d\'export');
     await newExport('Fiches', 'Autre export');
@@ -3409,7 +3435,6 @@ try {
     await A.button('Nouvel export').click();
     await A.dialog.getByRole('checkbox', { name: 'Fiches' }).check();
     await dlgButton(A, 'Continuer').click();
-    await dlgButton(A, 'Continuer').click();
     await A.dialog.getByLabel('Nom de l’export').fill('Annuaire');
     await dlgButton(A, 'Créer l’export').click();
     await A.dialog.getByText('Export « Annuaire » créé.').waitFor();
@@ -3536,7 +3561,6 @@ try {
     assert.equal((await records(src.doc, 'Synchro')).length, 0, 'table Synchro vide tant que l\'export n\'est pas créé');
     await hidden(src.doc, 'assistant ouvert, rien d\'écrit');
     await dialogButton('Continuer').click();
-    await dialogButton('Continuer').click();
     await dialog().getByLabel('Nom de l’export').fill('Secret');
     await dialogButton('Créer l’export').click();
     await dialog().getByText('Export « Secret » créé.').waitFor({ timeout: 120000 });
@@ -3635,20 +3659,27 @@ try {
   await dialog().getByText('Le widget ajoutera').waitFor();
   await dialog().getByText(/Toutes les colonnes \(5\) · toutes les lignes/).waitFor();
   assert.ok(!(await dialog().getByRole('checkbox', { name: 'Interne' }).isVisible()), 'colonnes repliées : toutes partent par défaut');
+  // Deux étapes : le nom de l'export est sur le même écran, déjà rempli, et le bouton crée l'export.
+  assert.deepEqual(await dialog().locator('.steps li').allInnerTexts().then(list => list.map(s => s.replace(/^\d+\s*/, '').trim())), ['Tables', 'Contenu']);
+  assert.equal(await dialog().getByLabel('Nom de l’export').inputValue(), 'Contacts', 'le nom est déjà rempli');
+  assert.equal(await dialogButton('Continuer').count(), 0, 'plus d\'étape « Nom »');
+  await dialogButton('Créer l’export').waitFor();
+  await shot('03a-source-contenu', 'modal');
   await dialogButton('Choisir les colonnes').click();
   assert.equal(await dialog().getByRole('checkbox', { name: 'Supprime' }).count(), 0, 'Supprime n\'est pas une colonne envoyée');
   await dialog().getByRole('checkbox', { name: 'Interne' }).uncheck();
   await dialog().getByRole('checkbox', { name: 'Delta' }).uncheck();
-  await dialog().getByText(/3 colonnes sur 5 · toutes les lignes/).waitFor();
+  await dialog().getByText(/3 colonnes sur 5 · toutes les lignes · ne part pas\s:\sInterne, Delta/).waitFor();
   await shot('03-source-colonnes', 'modal');
-  // La suite de l'étape Contenu : ce qui part avec les données, puis les futures colonnes.
+  // La suite de l'étape Contenu, sous « Réglage avancé » : ce qui part avec les données, puis les futures colonnes.
+  await dialog().getByText('rien n’est coché').waitFor();
+  await openAdvanced();
   await dialog().getByRole('heading', { name: 'Envoyé avec les données' }).evaluate(node => node.scrollIntoView({ block: 'start' }));
   await shot('03c-source-contenu', 'modal');
   // Depuis la 0.19 la table Synchro est créée vide, avec ses règles d'accès, avant l'assistant (voir protectSync) : aucune ligne
   // d'export n'existe encore, donc rien de lisible avant la fin de l'assistant.
   assert.equal((await records(source.doc, 'Synchro')).length, 0, 'aucune ligne d\'export avant la fin de l\'assistant');
   assert.ok((await records(source.doc, '_grist_ACLRules')).some(r => r.memo === 'Synchro : réservée aux propriétaires'), 'règles de Synchro posées avant la première ligne');
-  await dialogButton('Continuer').click();
   await dialog().getByLabel('Nom de l’export').fill('Annuaire');
   await shot('03b-source-nom');
   if (process.env.STOP_AFTER === '03b') process.exit(0); // refaire seulement les captures 02, 03 et 03b : CAPTURES=1 STOP_AFTER=03b
@@ -3711,7 +3742,8 @@ try {
   // Nouvelle table : l'avertissement dit que le widget n'y sera pas et ce qu'il faut faire ; « Annuler » ne crée rien.
   const warning = dialog().last(); // la fenêtre d'avertissement est posée sur l'assistant
   await warning.getByText('Nouvelle table : le widget n’y sera pas').waitFor();
-  await warning.getByText(/n’est pas ajouté tout seul à cette page/).waitFor();
+  await warning.getByText(/où le widget n’est pas ajouté tout seul/).waitFor();
+  await warning.locator('summary', { hasText: 'Détails' }).click(); // la marche à suivre est repliée sous « Détails »
   await warning.getByText(/la carte de la réception passera en orange/).waitFor();
   await warning.getByText(/Pour sécuriser la réception\s:\scréez d’abord la table vous-même, ajoutez-y le widget/).waitFor();
   await warning.getByRole('button', { name: 'Annuler', exact: true }).click();
@@ -3733,7 +3765,10 @@ try {
   assert.notEqual(formPage.id, widgetPage.id, 'formulaire sur sa propre page');
   assert.equal(formPage.indentation, 0, 'page du formulaire à la racine');
   await dialog().getByText(/sur la page\s+«\s+Journal_Annuaire\s+»/).waitFor();
-  await dialog().getByText(/un seul lien sert pour toutes les tables de l’export/).waitFor();
+  await dialog().getByText(/Copiez le lien du formulaire de réception que le widget vient de publier/).waitFor();
+  await dialog().locator('summary', { hasText: 'En savoir plus' }).first().click();
+  await dialog().getByText(/Un seul lien sert pour toutes les tables de l’export/).waitFor();
+  await dialog().locator('summary', { hasText: 'En savoir plus' }).first().click();
   await dialog().evaluate(d => d.querySelectorAll('*').forEach(e => { e.scrollTop = 0; }));
   await shot('09-cible-lien');
   if (process.env.CAPTURES) await helpShots(`${TEAM}/doc/${target.doc}/p/${formPage.viewRef}`, target.url);
@@ -4049,8 +4084,8 @@ try {
   await dialog().getByRole('checkbox', { name: 'Villes' }).check();
   await shot('18-source-modifier');
   await dialogButton('Continuer').click();
+  await openColumns();
   await dialog().getByRole('checkbox', { name: 'Interne' }).first().check();
-  await dialogButton('Continuer').click();
   await dialogButton('Enregistrer').click();
   await dialog().getByText(/Enregistré\s:\s[\d\s]+\slignes sont parties/).waitFor();
   await dialogButton('Fermer').click();
@@ -4142,7 +4177,6 @@ try {
     const rowsButton = contactsBlock().getByRole('button', { name: 'Filtrer les lignes', exact: true });
     if (await rowsButton.getAttribute('aria-expanded') !== 'true') await rowsButton.click();
     await change();
-    await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/^Enregistré/).waitFor();
     await dialogButton('Fermer').click();
@@ -4156,7 +4190,7 @@ try {
     const before = await boxes.evaluateAll(list => list.map(box => box.checked));
     await contactsBlock().getByRole('button', { name: 'Aucun', exact: true }).first().click();
     await contactsBlock().getByText(`0 sur ${columnsTotal}`).waitFor();
-    await dialogButton('Continuer').click();
+    await dialogButton('Enregistrer').click();
     await dialog().getByText('Cochez au moins une colonne', { exact: false }).waitFor();
     await contactsBlock().getByRole('button', { name: 'Tous', exact: true }).first().click();
     await contactsBlock().getByText(`${columnsTotal} sur ${columnsTotal}`).waitFor();
@@ -4350,7 +4384,6 @@ try {
     await openWidget(source.url);
     await button('Modifier').click();
     await dialog().getByRole('checkbox', { name: table })[on ? 'check' : 'uncheck']();
-    await dialogButton('Continuer').click();
     await dialogButton('Continuer').click();
     await dialogButton('Enregistrer').click();
     await dialog().getByText(/^Enregistré/).waitFor({ timeout: 900000 });

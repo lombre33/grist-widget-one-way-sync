@@ -10,7 +10,7 @@ import { updateSourceNote } from '../engine/source/synchro.js';
 import { markStay } from './public-stay.js';
 import { hookShown } from './shown.js';
 import { progressTo } from './flow.js';
-import { closeButtons, confirmDialog, copyField, el, openModal } from '../ui.js';
+import { closeButtons, confirmDialog, copyField, el, openModal, withHelp } from '../ui.js';
 import { handoffButton } from '../guide.js';
 import { t } from '../i18n.js';
 
@@ -19,10 +19,12 @@ export const pause = pauseRecipient;
 
 // Choix de reprise : rattraper (par défaut) ou reprendre tel quel. Rend 'catchup', 'as-is' ou null.
 function resumeChoice(title, help) {
-  const choice = (value, label, text, checked) => [el('label', { class: 'check' },
-    el('input', { type: 'radio', name: 'gristsync-resume', value, checked }), el('strong', {}, label)), el('p', { class: 'muted small choice-help' }, text)];
+  const choice = (value, label, text, checked, more = '') => {
+    const pick = el('label', { class: 'check' }, el('input', { type: 'radio', name: 'gristsync-resume', value, checked }), el('strong', {}, label));
+    return [more ? withHelp(pick, more, label) : pick, el('p', { class: 'muted small choice-help' }, text)];
+  };
   const body = el('div', { class: 'form', role: 'radiogroup', 'aria-label': title },
-    choice('catchup', t('send.resume.catchup'), help, true), choice('as-is', t('send.resume.asIs'), t('send.resume.asIs.help'), false));
+    choice('catchup', t('send.resume.catchup'), help, true), choice('as-is', t('send.resume.asIs'), t('send.resume.asIs.help'), false, t('send.resume.asIs.more')));
   return new Promise((resolve) => {
     let answered = false;
     const done = (m, value) => { answered = true; resolve(value); m.close(); };
@@ -47,8 +49,10 @@ export async function resume(exp, h, out) {
 // Révoquer une personne (voir revokeRecipient).
 export async function revoke(exp, h) {
   const one = revokesOne(exp);
-  const body = t(one ? 'send.revoke.participant' : exp.echange ? 'send.revoke.exchange' : 'send.revoke.body');
-  if (!(await confirmDialog({ title: t('send.revoke.title', { name: h.fields.memo || exp.name }), body, confirmLabel: t('send.action.revoke') }))) return;
+  // Le titre reste court : qui est révoqué se lit en tête de la fenêtre, sans l'identifiant de son document.
+  const body = [el('p', {}, el('strong', {}, hookShown(h.fields.memo) || exp.name)),
+    el('p', {}, t(one ? 'send.revoke.participant' : exp.echange ? 'send.revoke.exchange' : 'send.revoke.body'))];
+  if (!(await confirmDialog({ title: t(exp.echange ? 'send.revoke.title.exchange' : 'send.revoke.title'), body, confirmLabel: t('send.action.revoke') }))) return;
   await revokeRecipient(exp, h);
 }
 
@@ -61,7 +65,8 @@ export async function cancelInvitation(inv) {
 // Débloquer : la file de Grist est commune au document, la vider abandonne les envois en attente
 // de tous les destinataires ; le rattrapage renvoie ensuite les exports servis.
 export async function unblockQueue() {
-  if (await confirmDialog({ title: t('send.unblock.title'), body: t('send.unblock.body'), confirmLabel: t('send.action.unblock') })) await clearAndMark();
+  const asked = { title: t('send.unblock.title'), body: t('send.unblock.body'), details: t('send.unblock.more') };
+  if (await confirmDialog({ ...asked, confirmLabel: t('send.action.unblock') })) await clearAndMark();
 }
 
 // Supprimer un export : ses destinataires sont coupés (voir endExport).
@@ -75,11 +80,9 @@ export async function deleteExport(exp) {
 // Effacer l'historique des envois d'un export (et, en Échange, l'avant et les lignes supprimées de ses journaux de retour) :
 // sur demande seulement, après confirmation (voir engine/source/history.js).
 export async function clearHistory(exp) {
-  const body = [
-    el('p', {}, t('send.history.clearBody')), exp.echange && !exp.retour ? el('p', {}, t('send.history.clearBack')) : null,
-    el('p', { class: 'muted small' }, t('send.history.clearLimits')),
-  ];
-  if (!(await confirmDialog({ title: t('send.history.clearTitle', { name: exp.name }), body, confirmLabel: t('send.history.clear') }))) return;
+  const details = [t('send.history.clearNotice'), exp.echange && !exp.retour ? t('send.history.clearBack') : null, t('send.history.clearLimits')];
+  const asked = { title: t('send.history.clearTitle', { name: exp.name }), body: t('send.history.clearBody'), details };
+  if (!(await confirmDialog({ ...asked, confirmLabel: t('send.history.clear') }))) return;
   await clearExportHistory(exp.id);
 }
 

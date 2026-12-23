@@ -16,14 +16,14 @@ import { syncRules } from '../engine/acl.js';
 import { updateJournalNote } from '../engine/target/journals.js';
 import { optionsNote } from '../engine/logic/received.js';
 import { RETAIN_DAYS, retainDays } from '../engine/logic/clean.js';
-import { cancelButton, el, openModal, pickField, run, withHelp } from '../ui.js';
+import { cancelButton, el, lockBox, openModal, pickField, run, withHelp } from '../ui.js';
 import { t } from '../i18n.js';
 
 // Les cases, cochées selon `current` ; `lockable` : la personne peut changer le verrou ;
 // `change` : réception déjà en place (des lignes peuvent déjà être archivées).
 export function receptionOptions(current, { lockable = true, change = false } = {}) {
   const archive = el('input', { type: 'checkbox', checked: Boolean(current.archive) });
-  const verrou = el('input', { type: 'checkbox', checked: Boolean(current.verrou), disabled: !lockable });
+  const verrou = el('input', { type: 'checkbox', checked: Boolean(current.verrou) });
   const auto = el('input', { type: 'checkbox', checked: !current.ask });
   // Une durée d'une note retouchée à la main, hors de la liste, reste proposée telle quelle.
   const kept = retainDays(current);
@@ -35,7 +35,7 @@ export function receptionOptions(current, { lockable = true, change = false } = 
     node: el('div', { class: 'form' },
       withHelp(el('label', { class: 'check' }, auto, t('recv.structure.auto.option')), t('recv.structure.auto.help'), t('recv.structure.auto.option')),
       withHelp(el('label', { class: 'check' }, archive, t('recv.archive')), [t('recv.archive.help'), change ? t('recv.archive.off') : null].filter(Boolean), t('recv.archive')),
-      withHelp(el('label', { class: 'check' }, verrou, t('recv.lock')), [t('recv.lock.help'), t('recv.lock.limit')], t('recv.lock')),
+      withHelp(lockBox(el('label', { class: 'check' }, verrou, t('recv.lock')), verrou, lockable ? '' : t('why.owner')), [t('recv.lock.help'), t('recv.lock.limit')], t('recv.lock')),
       el('div', { class: 'retain-row', 'data-retain': String(kept) }, withHelp(el('label', {}, t('recv.retain')), [t('recv.retain.help'), t('recv.retain.limits')], t('recv.retain')), retain),
       lockable ? null : el('p', { class: 'muted small' }, t('recv.lock.ownerOnly'))),
     read: () => ({ archive: archive.checked, verrou: verrou.checked, ask: !auto.checked, oubli: lockable ? retain.value() : kept }),

@@ -32,7 +32,7 @@ export function strayDialog(strays, { stuck = false } = {}) {
   const buttons = () => [
     { label: t('common.later') },
     {
-      label: t('send.stray.remove'), kind: 'btn-danger', disabled: risky && !sure.checked,
+      label: t('send.stray.remove'), kind: 'btn-danger', why: risky && !sure.checked ? t('common.tickFirst', { box: t('send.stray.sure') }) : '',
       onClick: m => run(null, report, async () => {
         await removeStrayColumns(strays.map(s => s.id));
         if (stuck) await clearAndMark();

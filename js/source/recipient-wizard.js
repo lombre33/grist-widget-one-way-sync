@@ -22,7 +22,7 @@ import {
 import { docNameField } from './doc-name.js';
 import { estimateLines, progressTo } from './flow.js';
 import {
-  backButton, cancelButton, closeButtons, codeField, confirmDialog, controlLine, copyField, docLink, el, laterButton, message, openWizard, run, withHelp,
+  backButton, brief, cancelButton, closeButtons, codeField, confirmDialog, controlLine, copyField, docLink, el, laterButton, lockBox, message, openWizard, run, withHelp,
   versionNote,
 } from '../ui.js';
 import { handoffButton, roleGuide } from '../guide.js';
@@ -69,10 +69,11 @@ async function showOptions(ctx) {
   const docName = await docNameField(await sourceDocName());
   const more = (exp.echange && !exp.retour) || exp.invitations.some(inv => inv.journal);
   const strongBox = el('input', { type: 'checkbox', checked: Boolean(exp.renforce) });
-  const strongPart = el('div', { class: 'form' }, withHelp(el('label', { class: 'check' }, strongBox, t('send.renforce')), t('send.renforce.help'), t('send.renforce')));
+  const strongLabel = el('label', { class: 'check' }, strongBox, t('send.renforce'));
+  const strongPart = el('div', { class: 'form' }, withHelp(strongLabel, t('send.renforce.help'), t('send.renforce')));
   const parts = {
-    public: el('div', { class: 'hidden' }, message('err', t('send.public.columns', { list: publicList(exp) })), message('warn', t('send.public.warn'))),
-    echange: el('div', { class: more ? '' : 'hidden' }, message('info', t(more ? 'send.mode.echange.moreHelp' : 'send.mode.echange.help'))),
+    public: el('div', { class: 'hidden' }, message('err', t('send.public.columns', { list: publicList(exp) })), message('warn', brief('send.public.warn'))),
+    echange: el('div', { class: more ? '' : 'hidden' }, message('info', brief(more ? 'send.mode.echange.moreHelp' : 'send.mode.echange.help'))),
   };
   const report = el('div', { class: 'report' });
   /** @type {(selector: string) => HTMLInputElement | null} */
@@ -82,7 +83,7 @@ async function showOptions(ctx) {
   ctx.wizard.show(STEP.options, [
     el('p', { class: 'muted small' }, t('send.person.tables', { tables: exp.tables.map(tb => tb.table).join(', ') })),
     el('p', { class: 'field-title', id: 'gristsync-mode-title' }, t('send.mode')),
-    modeChoices(exp, { more, strongBox, parts, summary: summaryTables(await readSchema(), exp.tables.map(tb => tb.table)) }),
+    modeChoices(exp, { more, strong: [strongLabel, strongBox], parts, summary: summaryTables(await readSchema(), exp.tables.map(tb => tb.table)) }),
     strongPart, docName.node, parts.public, parts.echange, report, stepHelp(['s-options', 'public']), roleGuide({ you: 'source', current: 0 }),
   ], [cancelButton(), { label: t('send.invite'), kind: 'btn-primary', onClick: () => run(null, report, async () => {
     await rememberDocName(docName.value());
@@ -90,17 +91,20 @@ async function showOptions(ctx) {
   }) }]);
 }
 
-// Les trois modes, le parcours principal (un seul sens) d'abord. Chacun a son nom, et son explication derrière un « ? » (avec la
-// raison quand il est grisé) ; choisir un mode montre sa partie (`parts`) et grise la sécurité renforcée pour le lien public.
-function modeChoices(exp, { more, strongBox, parts, summary }) {
-  const radio = (value, label, checked, disabled, help) => withHelp(el('label', { class: 'check' },
-    el('input', { type: 'radio', name: 'gristsync-mode', value, checked, disabled, onchange: () => {
-      strongBox.disabled = value === 'public';
+// Les trois modes, le parcours principal (un seul sens) d'abord. Chacun a son nom, et son explication derrière un « ? ». Un mode grisé
+// dit pourquoi (`off` : son explication est alors sa raison, sauf `why`) ; choisir un mode montre sa partie (`parts`) et grise la
+// sécurité renforcée pour le lien public.
+function modeChoices(exp, { more, strong, parts, summary }) {
+  const radio = (value, label, checked, isOff, help, why = help) => {
+    const input = el('input', { type: 'radio', name: 'gristsync-mode', value, checked, onchange: () => {
+      lockBox(...strong, value === 'public' ? t('send.renforce.off') : '');
       for (const [key, part] of Object.entries(parts)) part.classList.toggle('hidden', value !== key);
-    } }), label), help, label);
+    } });
+    return withHelp(lockBox(el('label', { class: 'check' }, input, label), input, isOff ? why : ''), help, label);
+  };
   const exchangeOk = !summary.length && (more || (!exp.recipients.length && !exp.invitations.length && !exp.public));
   return el('div', { class: 'form', role: 'radiogroup', 'aria-labelledby': 'gristsync-mode-title' },
-    radio('reponse', t('send.mode.reply'), !more, more, t('send.mode.reply.help')),
+    radio('reponse', t('send.mode.reply'), !more, more, t('send.mode.reply.help'), t('send.mode.reply.off')),
     el('p', { class: 'muted small' }, t('send.mode.others')),
     radio('echange', more ? t('send.mode.echange.more') : t('send.mode.echange'), more, !exchangeOk,
       summary.length ? t('send.mode.echange.summary', { tables: summary.join(', ') })
@@ -290,7 +294,7 @@ async function showControl({ exp, wizard, onClose }, inv) {
 
 // « Branché », et ce qu'il faut avoir compris en sortant de la mise en place : ce qui part seul, et la page à garder ouverte
 // chez le destinataire (dit une fois, en clair, ici ; la carte ne le dit qu'en petit).
-const connected = () => [message('ok', t('send.connected')), message('info', t('send.keepOpen'), t('send.keepOpen.title'))];
+const connected = () => [message('ok', t('send.connected')), message('info', brief('send.keepOpen'), t('send.keepOpen.title'))];
 
 // 4. Envoi : le branchement n'envoie que les modifications à venir ; proposer l'existant. La
 // fenêtre se ferme pendant l'envoi, qui continue (voir resendTables) : l'onglet se redessine à la fin.

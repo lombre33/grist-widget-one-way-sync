@@ -29,7 +29,8 @@ export function reinforceNotes(group, { rerender, out, readOnly = false }) {
     if (!ok) return;
     await run(event.currentTarget, out(), async () => { await revertReinforcement(group.journal); await rerender(); });
   };
-  const act = (label, onClick, primary = false, icon = 'link') => smallButton(label, icon, onClick, { kind: primary ? 'btn-primary' : '', disabled: readOnly });
+  const act = (label, onClick, primary = false, icon = 'link') => smallButton(label, icon, onClick,
+    { kind: primary ? 'btn-primary' : '', disabled: readOnly, title: readOnly ? t('why.readOnly') : null });
   const make = ({ tone, title, lines, actions = [] }) => notice({ tone, title, lines, 'data-renf': kind, actions });
   switch (kind) {
     case 'suggest':

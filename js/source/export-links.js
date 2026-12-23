@@ -46,7 +46,10 @@ function pulledBlock(ctx, schema, { table, required, onChange }) {
   const columns = el('div', { class: 'form' });
   const drawColumns = () => {
     columns.replaceChildren(checkList({
-      items: usable.map(c => ({ value: c.id, label: columnLabel(c), hint: typeName(c.source), keywords: typeName(c.source), locked: required.includes(c.id) })), wide: true,
+      items: usable.map(c => ({
+        value: c.id, label: columnLabel(c), hint: typeName(c.source), keywords: typeName(c.source), locked: required.includes(c.id) ? t('send.refs.lockedWhy') : '',
+      })),
+      wide: true,
       checked: picked(), label: table, onChange: (values) => { ctx.extras.set(table, values.filter(v => !required.includes(v))); describe(); onChange(); },
     }));
     columns.classList.toggle('hidden', mode() !== 'pick');

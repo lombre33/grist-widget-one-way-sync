@@ -43,7 +43,9 @@ import { filterSummary } from './filter-editor.js';
 import { recipientWizard } from './recipient-wizard.js';
 import { hookDoc, hookShown } from './shown.js';
 import { rulesRefusedNotice } from '../rules-notice.js';
-import { brief, confirmDialog, docLink, el, icon, message, noteError, notice as noticeBox, pill, redraw, reloading, run, smallButton } from '../ui.js';
+import {
+  brief, confirmDialog, docLink, el, emptyState, icon, message, noteError, notice as noticeBox, off, pill, redraw, reloading, run, smallButton,
+} from '../ui.js';
 import { roleGuide } from '../guide.js';
 import { dateText, t } from '../i18n.js';
 import { askWizard, dropWizard, wizardAsked } from '../prefs.js';
@@ -241,13 +243,12 @@ function sourceCards(state, open, out) {
   return cards;
 }
 
-// « Nouvel export » : grisé quand rien ne peut s'écrire (table d'une autre personne, table perdue) ou pour qui n'est pas propriétaire.
-function newExportButton(state, out) {
-  const why = state.foreign ? t('send.foreign.blocked') : blocksNew(state.lost) ? t('send.lost.blocked') : null;
-  return el('button', {
-    class: 'btn btn-primary', type: 'button', disabled: state.ownerOnly || Boolean(why), title: why,
-    onclick: e => run(e.currentTarget, out, newExport),
-  }, icon('plus'), t('send.new'));
+// « Nouvel export » : grisé, avec sa raison, quand rien ne peut s'écrire (table d'une autre personne, table perdue) ou pour qui n'est
+// pas propriétaire. Bleu plein sur l'écran vide seulement (`primary`) : dès qu'une carte existe, le bleu va à l'action de la carte.
+function newExportButton(state, out, primary = false) {
+  const why = state.ownerOnly ? t('why.owner') : state.foreign ? t('send.foreign.blocked') : blocksNew(state.lost) ? t('send.lost.blocked') : '';
+  return el('button', { class: `btn${primary ? ' btn-primary' : ''}`, type: 'button', ...off(why), onclick: e => run(e.currentTarget, out, newExport) },
+    icon('plus'), t('send.new'));
 }
 
 // Avant l'assistant, les règles d'accès de Synchro sont posées (protectSync) : la première ligne d'un export copie les
@@ -282,13 +283,17 @@ function sourceView(state, access, open) {
   const out = el('div', { class: 'out' }, notice);
   notice = null;
   const cards = sourceCards(state, open, out);
-  return [el('div', { class: 'toolbar' }, newExportButton(state, out)),
-    state.ownerOnly ? message('info', t('send.ownersOnly')) : null,
+  // Écran vide : le bouton de création quitte la barre d'outils et vient au centre, sous ce qui manque.
+  const empty = () => (state.ownerOnly
+    ? emptyState({ icon: 'lock', title: t('send.empty.owner.title'), text: t('send.ownersOnly') })
+    : emptyState({ icon: 'send', title: t('send.empty.title'), text: t('send.empty'), action: newExportButton(state, out, true) }));
+  return [cards.length ? el('div', { class: 'toolbar' }, newExportButton(state, out)) : null,
+    state.ownerOnly && cards.length ? message('info', t('send.ownersOnly')) : null,
     access && access !== 'viewers' ? message('err', t('send.public.editors')) : null,
     stayNotice(state, access, out),
     state.ownerOnly ? null : rulesRefusedNotice(),
     out,
-    cards.length ? el('div', { class: 'cards' }, cards) : state.ownerOnly ? null : el('p', { class: 'muted' }, t('send.empty')),
+    cards.length ? el('div', { class: 'cards' }, cards) : empty(),
     roleGuide({ you: 'source' })].filter(Boolean);
 }
 
@@ -310,14 +315,17 @@ const reinforce = async (exp, hook) => {
   openRecipient(started.exp, null, started);
 };
 
-// Bouton d'une carte : grisé pour qui n'est pas propriétaire, ou avec la raison (`reason`).
+// Pourquoi un bouton d'une carte est grisé : réservé aux propriétaires, ou la raison propre au bouton (`reason`).
+const whyOff = (ownerOnly, reason = '') => (ownerOnly ? t('why.owner') : reason);
+
+// Bouton d'une carte : grisé, avec sa raison, pour qui n'est pas propriétaire ou quand il n'a rien à faire (`reason`).
 // L'action finie, l'onglet est redessiné.
 const actionButton = (label, iconName, fn, ownerOnly, out, { kind = '', reason = '' } = {}) => smallButton(label, iconName,
-  e => run(e.currentTarget, out, async () => { await fn(); await renderSource(); }), { kind, disabled: ownerOnly || Boolean(reason), title: reason || null });
+  e => run(e.currentTarget, out, async () => { await fn(); await renderSource(); }), { kind, disabled: ownerOnly || Boolean(reason), title: whyOff(ownerOnly, reason) || null });
 
 // Bouton qui ouvre un assistant.
 const wizardButton = (label, iconName, onclick, { primary = false, ownerOnly = false, reason = '' } = {}) =>
-  smallButton(label, iconName, onclick, { kind: primary ? 'btn-primary' : '', disabled: ownerOnly || Boolean(reason), title: reason || null });
+  smallButton(label, iconName, onclick, { kind: primary ? 'btn-primary' : '', disabled: ownerOnly || Boolean(reason), title: whyOff(ownerOnly, reason) || null });
 
 const statusPill = (key, tone, vars) => pill(t(`send.status.${key}`, vars), tone);
 
@@ -451,9 +459,11 @@ const columnEvent = (e) => {
   const [table = '', col = '', to = ''] = String(e.who || '').split('.');
   return e.kind === 'colRename' || e.kind === 'colGone' ? { table, col, to } : {};
 };
+// Qui un événement concerne : la fiche d'un destinataire se lit sans l'identifiant de son document (voir hookShown).
+const eventWho = e => (String(e.who || '').includes(' · ') ? hookShown(e.who) : e.who) || '—';
 const eventLine = e => el('li', { class: 'send-event' },
   el('time', { class: 'chg-time', datetime: new Date(e.at * 1000).toISOString() }, dateText(e.at * 1000)),
-  el('span', {}, t(`send.history.${e.kind}`, { who: e.who || '—', n: e.n || 0, ...columnEvent(e) })));
+  el('span', {}, t(`send.history.${e.kind}`, { who: eventWho(e), n: e.n || 0, ...columnEvent(e) })));
 
 // Remplit (ou cache) la ligne du dernier envoi ordinaire d'un export, à partir de l'état de ses destinataires.
 function fillLast(row, recipients) {
@@ -476,7 +486,7 @@ const lastRow = exp => {
 const eventsBlock = (exp, out, ownerOnly) => (exp.events.length || lastSend(exp.recipients) ? el('details', {
   class: 'history', open: eventsOpen.has(exp.id), ontoggle: e => (e.currentTarget.open ? eventsOpen.add(exp.id) : eventsOpen.delete(exp.id)),
 }, el('summary', {}, el('span', { class: 'history-title' }, t(exp.events.length ? 'send.history.title' : 'send.history.title.none', { n: exp.events.length }))),
-  el('p', { class: 'muted small' }, t('send.history.help')), el('ul', { class: 'history-rows' }, [lastRow(exp), ...exp.events.map(eventLine)]),
+  el('p', { class: 'muted small' }, brief('send.history.help', {}, exp.id)), el('ul', { class: 'history-rows' }, [lastRow(exp), ...exp.events.map(eventLine)]),
   exp.events.length ? actionButton(t('send.history.clear'), 'trash', () => clearHistory(exp), ownerOnly, out, { kind: 'btn-link' }) : null) : null);
 
 // Ce que dit l'erreur d'un destinataire. Un journal qui refuse une colonne que Synchro porte sans
@@ -529,7 +539,7 @@ function personActions(exp, h, { status, ownerOnly, out, syncCols }) {
   // façon) : la pause libère les autres destinataires, ou l'on attend (Grist retente seul).
   const waits = failing && !columnFault(h.usage, syncCols) && NO_UNBLOCK.includes(hookErrorKey(h));
   return el('div', { class: 'person-actions' },
-    reinforceable(exp, h) ? smallButton(t('send.renf.action'), 'key', () => run(null, out, () => reinforce(exp, h)), { disabled: ownerOnly }) : null,
+    reinforceable(exp, h) ? smallButton(t('send.renf.action'), 'key', () => run(null, out, () => reinforce(exp, h)), { disabled: ownerOnly, title: whyOff(ownerOnly) || null }) : null,
     status === 'paused' ? action(t('send.action.resume'), 'play', () => resume(exp, h, out)) : action(t('send.action.pause'), 'pause', () => pause(exp, h)),
     failing && !waits ? action(t('send.action.unblock'), 'unblock', unblockQueue) : null,
     action(t('send.action.revoke'), 'revoke', () => revoke(exp, h), { kind: 'btn-danger-text' }));
@@ -737,7 +747,7 @@ function cleanupCard({ title, body, status, clean, confirm, ownerOnly, out, fn }
 
 // Webhook sur Synchro sans filtre reconnu : il recevrait les lignes de tous les exports.
 const unsafeCard = (hooks, ownerOnly, out) => cleanupCard({
-  title: t('send.unsafe.title'), status: statusPill('error', 'err'), body: t('send.unsafe.body', { who: hooks.map(h => h.fields.memo || h.fields.name).join(', ') }),
+  title: t('send.unsafe.title'), status: statusPill('error', 'err'), body: t('send.unsafe.body', { who: hooks.map(h => hookShown(h.fields.memo) || h.fields.name).join(', ') }),
   clean: t('send.unsafe.delete'), confirm: t('send.unsafe.confirm'), ownerOnly, out,
   fn: async () => { for (const h of hooks) await deleteWebhook(h.id); },
 });

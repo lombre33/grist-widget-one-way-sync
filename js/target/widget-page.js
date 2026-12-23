@@ -4,7 +4,7 @@
 // reste. L'accès complet de la nouvelle section reste à accepter dans le panneau de droite (voir addWidgetToPage).
 import { addWidgetToPage, widgetSpots } from '../engine/pages.js';
 import { servedAt } from '../config.js';
-import { el, openModal, pickField } from '../ui.js';
+import { detailsFold, el, openModal, pickField } from '../ui.js';
 import { t } from '../i18n.js';
 
 let spots = new Map(); // table -> { view, there }, relu à chaque ouverture de l'onglet (pas à chaque redessin périodique)
@@ -39,7 +39,7 @@ function chooseTable(candidates) {
     openModal({
       title: t('recv.widget.title'), width: 480,
       body: el('div', {}, el('p', {}, t('recv.widget.body', { table })), field ? el('div', { class: 'form' }, el('label', {}, t('recv.widget.pick')), field) : null,
-        el('p', { class: 'small muted' }, t('recv.widget.access'))),
+        el('p', {}, t('recv.widget.access')), detailsFold([t('recv.widget.more'), t('recv.widget.access.more')])),
       onClose: () => { if (!answered) resolve(null); },
       buttons: [
         { label: t('common.cancel'), onClick: modal => answer(null, modal) },

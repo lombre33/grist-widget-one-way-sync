@@ -80,6 +80,16 @@ export function gestures({ page, env }) {
   // Ouvre « Plus d'actions » de chaque carte de réception (boutons rares : refaire le lien, effacer l'historique, copier l'état,
   // arrêter). Le widget garde ce choix d'un dessin à l'autre : on n'y clique que s'il est fermé.
   const moreActions = () => openMore(widget());
+  // Étape « Contenu » de l'assistant d'export : tout y est replié. `openColumns` déplie le choix des colonnes (avec les colonnes
+  // Référence) de chaque table, `openAdvanced` le réglage avancé (ce qui part avec les données, les futures colonnes).
+  async function openColumns() {
+    const closed = dialog().locator('.table-block > .block-actions > button[aria-expanded="false"]', { hasText: 'Choisir les colonnes' });
+    for (let left = await closed.count(); left > 0; left = await closed.count()) await closed.first().click();
+  }
+  async function openAdvanced() {
+    const closed = dialog().locator('details.adv:not([open]) > summary');
+    if (await closed.count()) await closed.click();
+  }
   async function openWidget(url) {
     await page.goto(url);
     await widget().locator('.topbar').waitFor({ timeout: 30000 });
@@ -106,7 +116,7 @@ export function gestures({ page, env }) {
     await dialog().getByLabel('Nom de la nouvelle table pour Contacts').fill(table);
     await dialogButton('Continuer').click();
   }
-  return { widget, button, dialog, dialogButton, moreActions, openWidget, testLink, pasteReply, acceptInvitation };
+  return { widget, button, dialog, dialogButton, moreActions, openColumns, openAdvanced, openWidget, testLink, pasteReply, acceptInvitation };
 }
 
 // Documents et formulaires, au-dessus de l'API de Grist de l'essai : `api`, `applyActions`, `records` et `waitFor`

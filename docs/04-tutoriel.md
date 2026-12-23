@@ -97,7 +97,7 @@ quelque chose, le widget demande s'il faut **enregistrer** ou **abandonner** ces
 
 ### 1. Choisir les tables
 
-**Envoyer**, **Nouvel export**, cocher les tables de l'export.
+**Envoyer**, **Nouvel export**, cocher les tables de l'export. L'assistant a deux étapes : **Tables**, puis **Contenu**.
 
 ![Choix des tables](images/02-source-tables.png)
 
@@ -118,9 +118,14 @@ le destinataire comme une table ordinaire, à jour quand Grist recalcule le rés
 
 ### 2. Choisir le contenu
 
-L'étape **Contenu** est rangée par question. **Les données** : une fiche par table, où l'on coche les colonnes qui
+L'étape **Contenu** s'ouvre repliée : chaque table tient en une ligne, qui dit ce qui part (colonnes, lignes) et
+nomme ce qui ne part pas.
+
+![Contenu : une ligne par table](images/03a-source-contenu.png)
+
+**Choisir les colonnes** ouvre la liste d'une table, où l'on coche les colonnes qui
 partent (toutes par défaut, sauf les pièces jointes, à cocher : voir [Pièces jointes](#pièces-jointes)). Le reste ne
-sort jamais du document. Une Référence, rangée dans la fiche de sa table, part comme le texte qu'elle affiche
+sort jamais du document. Une Référence, rangée sous les colonnes de sa table, part comme le texte qu'elle affiche
 (**Envoyer seulement le texte**) ou garde son lien (**Garder le lien**, voir
 [Options d'une réception, liens entre tables](#options-dune-réception-liens-entre-tables-historique-des-envois)). Une
 colonne **Binaire (Blob)** ne part pas : Grist ne permet pas à un autre document d'en recevoir les octets,
@@ -139,7 +144,8 @@ sort du filtre est effacée chez les destinataires.
 
 ![Contenu](images/03-source-colonnes.png)
 
-**Envoyé avec les données** réunit, chacune avec sa case et le nombre de colonnes ou de tables concernées : la
+**Réglage avancé** est replié tant que rien n'y est coché, et son titre dit combien de réglages le sont. On y trouve
+**Envoyé avec les données**, qui réunit, chacune avec sa case et le nombre de colonnes ou de tables concernées : la
 mise en forme des colonnes, les descriptions des colonnes et des tables, l'ordre et les colonnes cachées de la page,
 et les formules. Toutes ces cases sont décochées d'emblée (les formules ont en plus une pastille « demande confirmation »
 et un message avant de cocher).
@@ -164,9 +170,10 @@ cochée est retirée de la CIBLE sans être effacée de la SOURCE. Le widget ne 
 
 ### 3. Nommer l'export
 
-![Nom de l'export](images/03b-source-nom.png)
+En bas de la même étape, le nom de l'export est déjà rempli (celui de ses tables) : changez-le si vous voulez, les
+destinataires le voient. **Créer l'export**, puis **Ajouter un destinataire**.
 
-Les destinataires voient ce nom. **Créer l'export**, puis **Ajouter un destinataire**.
+![Nom de l'export](images/03b-source-nom.png)
 
 ### 4. Ajouter un destinataire
 
@@ -371,7 +378,7 @@ toute seule. La carte de l'export le dit (« N colonnes ne partent pas ») avec 
 **Envoyer ces colonnes** enregistre l'export avec elles et renvoie la table, **Ne pas les envoyer**
 les range (la carte n'en parle plus). Une colonne dont le type a changé est dite par son nom :
 **Modifier** remet l'export d'accord. À l'étape Contenu, la case « Envoyer aussi les
-futures colonnes que j'ajouterai à ces tables » (section **Pour la suite**, décochée d'emblée) les envoie
+futures colonnes que j'ajouterai à ces tables » (**Réglage avancé**, section **Pour la suite**, décochée d'emblée) les envoie
 seules quand un propriétaire ouvre la page du widget.
 
 **Colonne renommée ou supprimée dans la SOURCE.** Une colonne envoyée que vous renommez est **suivie** :
@@ -433,8 +440,8 @@ qu'aucune page visible n'a pris (une à deux minutes après l'arrivée). Un navi
 un onglet caché depuis longtemps : rien n'est perdu, la recopie reprend quand l'onglet revient à
 l'écran.
 
-**Voir l'état sans ouvrir le widget.** En bas de l'onglet Recevoir, « Créer la table d'état » ajoute
-au document une table `Synchro_Etat` et sa page « État des réceptions », que Grist calcule lui-même,
+**Voir l'état sans ouvrir le widget.** Dans les Réglages (la roue dentée), groupe « Pour ce document »,
+« Créer la table d'état » ajoute au document une table `Synchro_Etat` et sa page « État des réceptions », que Grist calcule lui-même,
 même page du widget fermée. Une ligne par réception : « À jour » quand tout ce qui est arrivé est
 recopié, « En attente de recopie » sinon (ouvrir la page du widget suffit), avec la date du dernier
 envoi arrivé et celle de la dernière recopie. Une SOURCE qui n'envoie plus se voit à une date
@@ -633,7 +640,7 @@ le texte. Une ligne qui arrive avant les lignes qu'elle vise est complétée à 
 
 ![Carte : références refaites, colonne restée du texte](images/29c-cible-liens-refaire.png)
 
-**Mise en forme des colonnes.** La case **Mise en forme des colonnes** (étape Contenu, section
+**Mise en forme des colonnes.** La case **Mise en forme des colonnes** (étape Contenu, **Réglage avancé**, section
 **Envoyé avec les données**, décochée d'emblée, comme toutes les cases de cette section : ce que vous ne cochez pas ne quitte pas le document) envoie en plus des formats déjà repris : les couleurs, le style des en-têtes, la devise
 et les règles de mise en forme conditionnelle simples (comparaisons sur les colonnes envoyées). Une
 règle n'est jamais copiée telle quelle : elle est relue, puis réécrite avec les colonnes du
@@ -801,7 +808,7 @@ une autre colonne.
 
 ### Valider ou refuser les changements des participants
 
-Par défaut, tout changement d'un participant est accepté. Dans **Modifier**, à l'étape Nom, le
+Par défaut, tout changement d'un participant est accepté. Dans **Modifier**, à l'étape Contenu, le
 document qui administre choisit pour chaque type de changement (ligne ajoutée, modifiée,
 supprimée) : **Accepter**, **Refuser** ou **À valider**.
 

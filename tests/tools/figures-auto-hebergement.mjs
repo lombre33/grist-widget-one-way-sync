@@ -211,7 +211,7 @@ async function startScreen(browser) {
 async function outsideScreen(browser) {
   const adjust = (path, body) => (path === '/js/config.js' ? body.replace(/const WIDGET_URL = '[^']+'/, "const WIDGET_URL = 'https://widgets.exemple.org/syncplus/'") : body);
   const server = await serveRepo({ adjust });
-  const context = await browser.newContext({ viewport: { width: 780, height: 230 }, deviceScaleFactor: 2, locale: 'fr-FR' });
+  const context = await browser.newContext({ viewport: { width: 780, height: 300 }, deviceScaleFactor: 2, locale: 'fr-FR' });
   const page = await context.newPage();
   await page.goto(`http://localhost:${server.address().port}/index.html`);
   await page.getByText(/Ce widget s.ouvre dans Grist/).waitFor({ timeout: 20000 });

@@ -10,11 +10,12 @@ export function keysBlock(problems, onDone, { ownerOnly = false } = {}) {
   const out = el('div', { class: 'report' });
   const repair = smallButton(t('send.keys.repair'), 'edit', event => run(event.currentTarget, out, async () => {
     const lost = [...problems.values()].some(c => c.missing.length);
-    const body = [lost ? t('send.keys.dialog.missing') : '', total(problems) ? t('send.keys.dialog.body', { n: total(problems) }) : ''].filter(Boolean).join(' ');
-    if (!(await confirmDialog({ title: t('send.keys.dialog.title'), body, confirmLabel: t('send.keys.repair') }))) return;
+    const body = [lost ? t('send.keys.dialog.missing') : '', total(problems) ? t('send.keys.dialog.body', { n: total(problems) }) : ''].filter(Boolean).map(text => el('p', {}, text));
+    const details = total(problems) ? t('send.keys.dialog.more') : null;
+    if (!(await confirmDialog({ title: t('send.keys.dialog.title'), body, details, confirmLabel: t('send.keys.repair') }))) return;
     for (const table of problems.keys()) await repairKeys(table);
     await onDone();
-  }), { kind: 'btn-primary', disabled: ownerOnly });
+  }), { kind: 'btn-primary', disabled: ownerOnly, title: ownerOnly ? t('why.owner') : null });
   const box = notice({
     tone: 'warn', title: t('send.keys.title'), lines: [t('send.keys.help')], 'data-keys': '',
     body: el('ul', { class: 'small' }, [...problems].flatMap(([table, c]) => [

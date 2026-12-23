@@ -53,7 +53,8 @@ export function structureNotes(group, { rerender, out, readOnly = false }) {
     if (auto && !(await confirmDialog({ title: t('recv.structure.auto.title'), body: t('recv.structure.auto.body'), confirmLabel: t('recv.structure.auto.confirm'), kind: 'btn-primary' }))) return;
     await run(event.currentTarget, out(), async () => { await approveStructure(group.journal, { auto }); await rerender(); });
   };
-  const action = (label, auto, primary) => smallButton(label, auto ? 'settings' : 'check', e => act(e, auto), { kind: primary ? 'btn-primary' : '', disabled: readOnly });
+  const action = (label, auto, primary) => smallButton(label, auto ? 'settings' : 'check', e => act(e, auto),
+    { kind: primary ? 'btn-primary' : '', disabled: readOnly, title: readOnly ? t('why.readOnly') : null });
   // Un seul geste applique tout ce qui attend : les boutons sont sur le premier avis.
   const buttons = (label, ask) => [action(label, false, true), ask ? action(t('recv.structure.auto.action'), true, false) : null].filter(Boolean);
   return [

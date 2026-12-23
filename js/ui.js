@@ -42,10 +42,73 @@ export function docLink(text, url, note = '') {
 // Pastille d'état d'une carte ou d'une ligne (`tone` : ok, pending, err, off).
 export const pill = (text, tone) => el('span', { class: `pill pill-${tone}` }, text);
 
-// Petit bouton d'une carte, avec son icône ; `title` dit pourquoi il est grisé.
+// Un seul rendu grisé, qui dit pourquoi. Un contrôle qu'on ne peut pas utiliser garde le focus (`aria-disabled`, pas `disabled`) :
+// sa raison est son info-bulle, et un clic, ou Entrée au clavier, l'affiche à côté de lui (`explain`). `off(raison)` rend les
+// attributs à poser, rien si la raison est vide. Un bouton grisé le temps d'une action (`run`, `busy`) reste `disabled`, sans raison.
+export const off = why => (why ? { 'aria-disabled': 'true', title: why, 'data-why': why } : {});
+// Grise ou rend un contrôle déjà dessiné.
+export function setOff(node, why) {
+  for (const name of ['aria-disabled', 'title', 'data-why']) node.removeAttribute(name);
+  for (const [name, value] of Object.entries(off(why))) node.setAttribute(name, value);
+}
+// Case ou bouton radio qu'on ne peut pas changer : la case reste `disabled` (le navigateur la dessine et la garde), son libellé porte
+// la raison, en info-bulle et pour les lecteurs d'écran. `label` : l'étiquette qui contient la case.
+export function lockBox(label, box, why) {
+  box.disabled = Boolean(why);
+  for (const old of label.querySelectorAll(':scope > .why')) old.remove();
+  if (why) label.append(el('span', { class: 'sr-only why' }, ` (${why})`));
+  setLabelWhy(label, why);
+  return label;
+}
+function setLabelWhy(label, why) {
+  if (why) { label.dataset.why = why; label.title = why; return; }
+  delete label.dataset.why;
+  label.removeAttribute('title');
+}
+
+// La bulle d'une raison : sous le contrôle (au-dessus si la place manque), quelques secondes, ou jusqu'au prochain clic ou à la
+// prochaine touche. Une seule à la fois ; annoncée aux lecteurs d'écran.
+const WHY_MS = 6000;
+const why = { bubble: null, timer: 0 };
+function hideWhy() {
+  clearTimeout(why.timer);
+  if (why.bubble) why.bubble.hidden = true;
+}
+function explain(target) {
+  const text = target.getAttribute('data-why');
+  if (!text) return;
+  if (!why.bubble) why.bubble = document.body.appendChild(el('div', { class: 'why-bubble', role: 'status', hidden: true }));
+  const bubble = why.bubble;
+  clearTimeout(why.timer);
+  bubble.textContent = text;
+  bubble.hidden = false;
+  const at = target.getBoundingClientRect();
+  const left = Math.max(6, Math.min(at.left, window.innerWidth - bubble.offsetWidth - 6));
+  const below = at.bottom + 6 + bubble.offsetHeight <= window.innerHeight;
+  bubble.style.left = `${left}px`;
+  bubble.style.top = `${below ? at.bottom + 6 : Math.max(6, at.top - bubble.offsetHeight - 6)}px`;
+  why.timer = window.setTimeout(hideWhy, WHY_MS);
+}
+// Un clic sur un contrôle grisé ne fait que dire pourquoi : il n'arrive jamais à son action (écoute en capture, avant le contrôle).
+document.addEventListener('click', (event) => {
+  hideWhy();
+  const target = event.target instanceof Element ? event.target.closest('[aria-disabled="true"], label[data-why]') : null;
+  if (!target) return;
+  if (target.matches('[aria-disabled="true"]')) { event.preventDefault(); event.stopImmediatePropagation(); }
+  explain(target);
+}, true);
+document.addEventListener('keydown', (event) => { if (event.key !== 'Enter' && event.key !== ' ') hideWhy(); }, true);
+
+// Petit bouton d'une carte, avec son icône ; `title` : son info-bulle, et la raison quand il est grisé.
 export const smallButton = (label, iconName, onclick, { kind = '', disabled = false, title = null } = {}) => el('button', {
-  class: `btn btn-small ${kind}`, type: 'button', disabled, title, onclick,
+  class: `btn btn-small ${kind}`, type: 'button', disabled: disabled && !title, title, ...(disabled ? off(title) : {}), onclick,
 }, icon(iconName), label);
+
+// Écran vide : une seule forme. Une icône, ce qui manque, une phrase qui dit quoi faire ou pourquoi, et le bouton s'il y en a un.
+/** @param {{ icon: string, title: string, text?: any, action?: any, [attribute: string]: any }} options */
+export function emptyState({ icon: name, title, text = null, action = null, ...attrs }) {
+  return el('div', { class: 'empty', ...attrs }, icon(name), el('strong', {}, title), text ? el('p', {}, text) : null, action);
+}
 
 // Ce que la personne a déplié (« En savoir plus ») le reste d'un dessin à l'autre : les onglets se redessinent toutes les 10 secondes.
 const unfolded = new Set();
@@ -202,9 +265,10 @@ export function openModal({ title, body, buttons = [], width = 480, onClose, gua
     },
     // Un clic à la fois : les boutons restent grisés tant que l'action tourne (un double clic
     // brancherait deux fois le même destinataire).
+    // `why` : le bouton est grisé, et dit pourquoi (voir `off`) ; `disabled` seul : grisé sans raison à donner.
     setButtons(list) {
       footer.replaceChildren(...list.map(b => el('button', {
-        class: `btn ${b.kind || ''}${b.back ? ' btn-back' : ''}`, type: 'button', disabled: b.disabled,
+        class: `btn ${b.kind || ''}${b.back ? ' btn-back' : ''}`, type: 'button', disabled: b.disabled && !b.why, ...off(b.why),
         onclick: e => (b.onClick ? busy(e.currentTarget, () => b.onClick(modal)) : modal.close()),
       }, b.label)));
     },
@@ -289,7 +353,8 @@ export function openWizard({ title, steps, onClose, guard = null, place = '' }) 
     touch: () => modal.touch(),
     buttons: list => modal.setButtons(list),
     setSteps(labels) { steps = labels; },
-    show(index, body, buttons) {
+    // `focus` : ce qui prend le focus à l'ouverture de l'étape, quand ce n'est pas son premier champ.
+    show(index, body, buttons, focus = null) {
       stepList.replaceChildren(...steps.map((label, i) => el('li', {
         class: i < index ? 'done' : i === index ? 'current' : 'locked', 'aria-current': i === index ? 'step' : null,
       }, el('span', { class: 'step-num', 'aria-hidden': 'true' }, i < index ? icon('check') : String(i + 1)), label)));
@@ -302,7 +367,7 @@ export function openWizard({ title, steps, onClose, guard = null, place = '' }) 
       if (index === shown) return; // même étape redessinée : le focus et le défilement restent où ils sont
       shown = index;
       // Une étape s'ouvre en haut : ni la position de l'étape d'avant, ni le champ qui prend le focus ne la font défiler.
-      const first = content.querySelector('textarea:not([readonly]), input') || modal.footer.querySelector('.btn-primary');
+      const first = focus || content.querySelector('textarea:not([readonly]), input') || modal.footer.querySelector('.btn-primary') || modal.footer.lastElementChild;
       if (first) first.focus({ preventScroll: true });
       scroller.scrollTop = 0;
     },
@@ -322,14 +387,24 @@ export function openWizard({ title, steps, onClose, guard = null, place = '' }) 
 export const cancelButton = () => ({ label: t('common.cancel') });
 export const laterButton = () => ({ label: t('common.later') });
 export const backButton = onClick => ({ label: t('common.back'), back: true, onClick });
-export const closeButtons = () => [{ label: t('common.close'), kind: 'btn-primary' }];
+// « Fermer » est toujours neutre : le bleu plein est réservé à l'action de l'écran.
+export const closeButtons = () => [{ label: t('common.close') }];
 
-// Confirmation d'une action destructrice : promesse d'un booléen, focus sur Annuler.
-export function confirmDialog({ title, body, confirmLabel, kind = 'btn-danger' }) {
+// Ce qu'une demande d'accord dit en plus de l'essentiel, replié sous « Détails » (textes ou nœuds).
+export function detailsFold(details) {
+  const more = [details].flat().filter(Boolean);
+  if (!more.length) return null;
+  return el('details', { class: 'confirm-details' }, el('summary', {}, t('common.details')), more.map(d => (typeof d === 'string' ? el('p', { class: 'small' }, d) : d)));
+}
+
+// Confirmation d'une action : promesse d'un booléen, focus sur Annuler. `body` : l'essentiel, en trois phrases au plus (ce qui se
+// passe, ce qui reste, si cela s'annule) ; `details` : le reste, replié sous « Détails ».
+/** @param {{ title: string, body: any, details?: any, confirmLabel: string, kind?: string }} options */
+export function confirmDialog({ title, body, details = null, confirmLabel, kind = 'btn-danger' }) {
   return new Promise((resolve) => {
     let answered = false;
     const modal = openModal({
-      title, body: typeof body === 'string' ? el('p', {}, body) : el('div', {}, body), width: 400,
+      title, body: el('div', {}, typeof body === 'string' ? el('p', {}, body) : body, detailsFold(details)), width: 400,
       onClose: () => { if (!answered) resolve(false); },
       buttons: [
         { label: t('common.cancel'), onClick: m => { answered = true; resolve(false); m.close(); } },
@@ -372,7 +447,7 @@ export function copyButton(text, label, onFail = () => {}) {
 
 // Liste à cocher, filtrable au clavier (tables, colonnes, valeurs d'un filtre). `items` :
 // [{ value, label, hint, keywords }] (`hint` : type de la colonne ou nombre de lignes, en discret ;
-// `keywords` : texte cherché en plus du libellé ; `locked` : coché et grisé, que « Aucun » ne décoche pas).
+// `keywords` : texte cherché en plus du libellé ; `locked` : coché et grisé, que « Aucun » ne décoche pas ; un texte y dit pourquoi).
 // `checked` : valeurs cochées au départ. `onChange`
 // reçoit les valeurs cochées, dans l'ordre de la liste. `label` nomme la liste. « Tous » et « Aucun »
 // ne touchent que ce que la recherche trouve. `wide` : sur plusieurs colonnes quand la place le
@@ -399,11 +474,15 @@ export function checkList({ items, checked = [], label = '', onChange, wide = fa
     const all = found();
     const shown = all.slice(0, SHOWN_MAX);
     const more = all.length - shown.length;
-    list.replaceChildren(...[...(shown.length ? shown.map(it => el('label', {},
-      el('input', {
+    const line = (it) => {
+      const box = el('input', {
         type: 'checkbox', checked: chosen.has(it.value), disabled: locked.has(it.value),
         onchange: (e) => { if (e.target.checked) chosen.add(it.value); else chosen.delete(it.value); changed(); },
-      }), el('span', { class: 'check-label' }, it.label), it.hint ? el('span', { class: 'hint' }, it.hint) : null)) : [el('p', { class: 'muted small' }, t('common.none'))]),
+      });
+      const label = el('label', {}, box, el('span', { class: 'check-label' }, it.label), it.hint ? el('span', { class: 'hint' }, it.hint) : null);
+      return typeof it.locked === 'string' ? lockBox(label, box, it.locked) : label;
+    };
+    list.replaceChildren(...[...(shown.length ? shown.map(line) : [el('p', { class: 'muted small' }, t('common.none'))]),
       more > 0 ? el('p', { class: 'muted small check-more' }, t('common.moreItems', { n: more })) : null].filter(Boolean));
   };
   const setShown = (on) => {
