@@ -27,6 +27,7 @@
 //
 // Rien ici ne lit `document`, `window` ni `grist` : un hôte qui parle autrement à Grist (un cadre sans
 // origine, par exemple) ne refait que `http`.
+import { harmless } from './harmless.js';
 import { maskKey, parseWebhookUrl } from './logic/codes.js';
 import { parseJson } from './logic/common.js';
 import { readShare } from './logic/trust.js';
@@ -226,7 +227,7 @@ function webhookEditPort({ rest, webhookConditions, postToHook }) {
   // l'envoi en cours. Les Grist qui n'ont pas cette route l'ignorent.
   const clearHookQueue = id => rest('DELETE', `/webhooks/queue/${encodeURIComponent(id)}`);
   async function deleteWebhook(id) {
-    await clearHookQueue(id).catch(() => {});
+    await clearHookQueue(id).catch(harmless('un Grist sans cette route, ou une file déjà vide : l\'effacement qui suit dit si le webhook ne part pas'));
     return rest('DELETE', `/webhooks/${encodeURIComponent(id)}`);
   }
 
@@ -246,7 +247,8 @@ function webhookEditPort({ rest, webhookConditions, postToHook }) {
     }
     const id = result.webhooks[0].id;
     if ((await webhookConditions()).get(id) !== condition) {
-      await deleteWebhook(id).catch(() => {});
+      // Le webhook sans sa condition enverrait tout : s'il reste, la console le dit (la personne lit `gristTooOld`, comme avant).
+      await deleteWebhook(id).catch(error => { console.warn('webhook sans condition non effacé', id, error); });
       throw new Error('gristTooOld');
     }
     return id;
@@ -255,7 +257,7 @@ function webhookEditPort({ rest, webhookConditions, postToHook }) {
   // Webhook effacé après un dernier envoi direct à son adresse. Un lien déjà mort ou trop lent ne retient pas
   // l'effacement.
   async function deleteWebhookWithNotice(h, rows) {
-    await postToHook(h, rows, SHORT_MS).catch(() => {});
+    await postToHook(h, rows, SHORT_MS).catch(harmless('un lien déjà mort ou trop lent ne retient pas l\'effacement'));
     await deleteWebhook(h.id);
   }
 

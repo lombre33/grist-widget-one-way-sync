@@ -16,6 +16,7 @@ import { chargeRow, isCharge, readHooks, readSourceNote, recordEvent, syncRows, 
 import { planFiles, sendFiles } from './files.js';
 import { pauseDeadLinks } from './pausing.js';
 import { noteError } from '../errors.js';
+import { harmless } from '../harmless.js';
 
 // Rythmes : file d'envoi relue (60 fois au plus, rapprochées au début : un envoi met en général
 // moins d'une seconde) ; rattrapage toutes les 10 s, la minute quand l'onglet est caché ; file
@@ -283,7 +284,9 @@ export function startAutoCatchUp(onDone, { frozen = null } = {}) {
   // Page fermée en plein renvoi : elle rend la main si Grist reçoit encore son écriture (sinon une
   // autre page de ce navigateur la reprend aussitôt, une autre personne après LEASE_S secondes).
   page.onLeave(() => {
-    if (charge) apply([['UpdateRecord', SYNC_TABLE, charge.id, { [RESEND_COL]: JSON.stringify({ ...charge.state, par: '', reprise: 0 }) }]]).catch(() => {});
+    if (!charge) return;
+    const release = { [RESEND_COL]: JSON.stringify({ ...charge.state, par: '', reprise: 0 }) };
+    apply([['UpdateRecord', SYNC_TABLE, charge.id, release]]).catch(harmless('la page se ferme ; le bail du renvoi expire seul et une autre page le reprend'));
   });
   setInterval(() => {
     if (page.visible() || Date.now() - caughtAt > HIDDEN_MS) catchUp(onDone);
@@ -396,7 +399,7 @@ async function withCharge(fn, progress = null) {
     return result;
   } finally {
     charge.state = { ...charge.state, par: '', reprise: 0 };
-    await saveCharge().catch(() => {});
+    await saveCharge().catch(harmless('la page rend la main : un état non écrit expire avec son bail, et l\'erreur de `fn` ne doit pas être masquée'));
     charge = null;
   }
 }

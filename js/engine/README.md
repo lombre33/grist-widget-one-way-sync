@@ -26,6 +26,8 @@ codes (`CODE_FORMAT`). Majeure : un port, un nom de table ou un format qui ne se
 6. Le texte des formules de `Synchro` (`syncFormulas` : `keys`, `lot`, `state`) est celui que le moteur pose dans les colonnes
    des documents déjà partagés : il ne change pas d'un octet sans décision (version du moteur relevée, dite à GFS).
    `tests/unit/formulas-golden.test.mjs` compare ce texte à une référence (`tests/unit/golden/formulas.json`).
+7. Une erreur qui n'a pas de suite ne s'avale pas avec un `.catch(() => {})` : `.catch(harmless('pourquoi'))` (`harmless.js`) dit la
+   raison dans le code et trace l'erreur au niveau `debug` ; une erreur qui compte se montre ou se rend à l'appelant.
 
 ## Démarrer
 

@@ -3,7 +3,7 @@
 // Mineure : une fonction ou un réglage de plus, sans rien casser. Majeure : un port, un nom de table
 // ou un format qui ne se lisent plus comme avant. Elle est dite dans GFS-ETAT.md avec le commit ; ce que
 // chaque version a changé est dans VERSIONS.md, à côté de ce fichier (une entrée par version, la plus récente d'abord).
-export const ENGINE_VERSION = '5.11.1';
+export const ENGINE_VERSION = '5.11.2';
 
 // Version de l'application qui fait tourner le moteur : elle est écrite dans les codes d'invitation
 // et de réponse (qui s'en servent pour avertir d'un code plus ancien ou plus récent, voir

@@ -19,7 +19,8 @@ export async function styleColumns(ctx, entry, columns, { replace = false } = {}
       await apply(finishRules(entry.dest, plan.todo, first.owners, retValues));
     } catch (e) {
       const helpers = madeHelpers(first.owners, retValues);
-      await apply(helpers.map(helper => ['RemoveColumn', entry.dest, helper])).catch(() => {});
+      // Le nettoyage est secondaire : c'est l'échec de la règle (`e`) que la personne lit ; un reste de colonne d'aide est dit à la console.
+      await apply(helpers.map(helper => ['RemoveColumn', entry.dest, helper])).catch(error => { console.warn('colonnes d\'aide non retirées', helpers, error); });
       throw e;
     }
     ctx.schema = await readSchema();

@@ -7,6 +7,29 @@ dans `GFS-ETAT.md`, avec son commit.
 
 Ce que chaque version a changé, la plus récente d'abord.
 
+## 5.11.2 (23 décembre 2026)
+
+(consigne 013 de GFS : un moteur propre pour l'outil d'audit). **Rien ne change dans ce que le moteur fait** : ni port, ni table, ni
+code (`CODE_FORMAT` 2), ni texte des formules de `Synchro` (`tests/unit/formulas-golden.test.mjs` vert, référence inchangée).
+
+(1) **Neuf fonctions ramenées à la complexité 15 au plus** (mesure de l'outil d'audit, `tests/tools/mesure-moteur.mjs` : 89 fichiers,
+2 651 fonctions, plus grande complexité 15), chacune coupée en petites fonctions nommées, sans changer l'ordre des appels ni des écritures :
+`planUnpack` (24 : une fonction par ligne brute, `unpackRow`, `keepRow`, `unpackResult`) et `parseLot` (17 : `lotRest`, `lotTally`,
+`lotOptions`) dans `logic/journal.js` ; `due` (21 : `askChanges`, `retryDue`, `routineDue`, `forgetSettled`) et `glance` (19 : `waitedRow`,
+`keepWaiting`) dans `target/due.js` ; `copyTable` (22 : `copyInputs`, `copyChanged`, `heldForAdoption`, `writeOrDefer`, `afterWrite`),
+`tallyReport` (16), `consolidate` (16 : `stopEndedReturn`, `receivedRows`, `purgeCopied`) et `passAll` (16 : `upgradedSchema`,
+`watchReceived`, `passJournal`, `passLost`) dans `target/loop.js` ; `saveChosenExport` (16 : `sentParts`, `columnsNote`) dans
+`source/export.js`. Les noms exportés sont les mêmes. Comparé à l'ancien code (`c6f24ca`) sur 8 000 jeux de lignes brutes tirés au hasard
+(`planUnpack`) et 36 000 lots (`parseLot`) : résultats identiques, clés dans le même ordre.
+
+(2) **Six `.catch()` vides tranchés** (et un `.then(…, () => {})` de même sorte dans `target/loop.js`). Une erreur sans suite passe
+par `harmless('pourquoi')` (**fichier neuf `harmless.js`**, rien à importer d'autre : la raison est écrite à l'appel, l'erreur est tracée au
+niveau `debug` de la console) : `rest-port.js` (file d'un webhook absente de ce Grist ; dernier avis à un lien déjà mort), `source/resend.js`
+(page qui se ferme ; bail du renvoi qui expire seul), `target/loop.js` (arrêt du retour d'un Échange, retenté au passage suivant). Deux
+erreurs qui comptent sont dites à la console (`console.warn`) sans changer ce que la personne lit : le webhook sans condition qu'on n'a pas pu
+effacer (`rest-port.js`, la personne lit toujours `gristTooOld`) et les colonnes d'aide qu'on n'a pas pu retirer après un échec de règle
+(`target/style.js`, la personne lit toujours l'échec de la règle). Rien de ce que le moteur envoie au port ni aucun texte `error.<code>` ne change.
+
 ## 5.11.1 (22 décembre 2026)
 
 (audit externe, lot 7 : entretien). **Rien ne change dans ce que le moteur fait** : ni port, ni table, ni code, ni texte des

@@ -101,18 +101,28 @@ export async function saveChosenExport({
 }) {
   const sends = !exp?.echange;
   if (exp?.echange) await refuseSummaryExchange(selection.map(tb => tb.table));
-  const prepared = await prepareTables(selection, links, { style: style && sends, notes: notes && sends, tableNote: tableNote && sends, layout: layout && sends, formulas: formulas && sends });
+  const prepared = await prepareTables(selection, links, sentParts(sends, { style, notes, tableNote, layout, formulas }));
   const tables = withWas(prepared, exp?.tables || [], renames || {});
   if (exp?.public) await refuseHidden(tables);
   const id = exp ? exp.id : randomHex(8);
   const changed = await saveExport(id, tables, { isPublic: Boolean(exp?.public), swap: Boolean(exp?.echange) });
-  // `known` : les colonnes envoyables de ces tables à cet instant, envoyées ou non (voir new-columns.js) ; `refs` : leur numéro Grist, qui
-  // fait reconnaître une colonne renommée (voir renames.js) ; `autoCols` : l'export envoie seul celles qui viendront (jamais en Échange).
-  const schema = await readSchema();
-  const known = noted?.known || knownColumns(schema, tables);
-  await noteExport(rules, id, name, { known, refs: noted?.refs || notedRefs(schema, tables, known), autoCols: autoCols && sends ? true : undefined });
+  await noteExport(rules, id, name, await columnsNote(tables, noted, autoCols && sends));
   const created = exp ? null : { id, name, tables, recipients: [], invitations: [], public: false, email: exportEmail(await syncRows(), id) };
   return { id, name, tables, changed, created };
+}
+
+// Ce que l'export envoie en plus des valeurs : mise en forme, descriptions, ordre de la page, formules ; jamais en Échange (`sends` faux).
+const sentParts = (sends, { style, notes, tableNote, layout, formulas }) => ({
+  style: style && sends, notes: notes && sends, tableNote: tableNote && sends, layout: layout && sends, formulas: formulas && sends,
+});
+
+// Ce que la note SOURCE garde des colonnes de l'export. `known` : les colonnes envoyables de ces tables à cet instant, envoyées ou non (voir
+// new-columns.js) ; `refs` : leur numéro Grist, qui fait reconnaître une colonne renommée (voir renames.js) ; `autoCols` : l'export envoie seul
+// celles qui viendront (jamais en Échange).
+async function columnsNote(tables, noted, autoCols) {
+  const schema = await readSchema();
+  const known = noted?.known || knownColumns(schema, tables);
+  return { known, refs: noted?.refs || notedRefs(schema, tables, known), autoCols: autoCols ? true : undefined };
 }
 
 // Après l'enregistrement d'un export modifié : l'événement de l'historique, les webhooks renommés si le

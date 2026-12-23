@@ -34,31 +34,48 @@ export const looking = () => looks.fails === 0 && Date.now() >= looks.offUntil; 
 export async function due() {
   if (run.busy) return false; // un passage en cours : le coup d'œil attend le suivant
   looks.hidden = false;
-  if (state.failure) {
-    if (Date.now() < run.retryAt) return false;
-    settled.clear(); // ce que Grist a signalé depuis l'échec n'a pas été relu : tout l'est
-    return true;
-  }
+  if (state.failure) return retryDue(Date.now());
   const now = Date.now();
   const elapsed = now - run.lastPass;
   const steady = elapsed >= (now - run.lastArrival > IDLE_MS ? IDLE_MS : POLL_MS);
   if (watch.compare) {
-    const changes = await docChanges(watch.hash).catch(() => ({ hash: watch.hash, tables: null }));
-    const verdict = changeVerdict(changes, watch.hash);
-    ({ fails: watch.fails, keep: watch.compare } = nextCompare(watch.fails, verdict));
-    if (verdict === 'answered') {
-      const touched = changes.hash === watch.hash ? [] : touchedTables(changes.tables, watch.tables);
-      const mine = watch.own;
-      watch.hash = changes.hash;
-      watch.own = false;
-      if (touched === null) settled.clear();
-      else for (const [key, was] of settled) if ([was.dest, ...(was.deps || [])].some(table => touched.includes(table))) settled.delete(key);
-      if (elapsed >= QUIET_MS || touched === null || looks.again || (watch.pull && steady)) return true;
-      return afterCompare(touched, mine, now);
-    }
+    const answered = await askChanges(elapsed, steady, now);
+    if (answered !== undefined) return answered;
   }
-  if (elapsed >= QUIET_MS || looks.again || (watch.pull && steady)) return true;
+  if (routineDue(elapsed, steady)) return true;
   return withoutCompare(steady, now);
+}
+
+// Après un échec : un passage n'est dû qu'une fois l'attente passée, et il relit tout (ce que Grist a signalé depuis l'échec n'a pas été relu).
+function retryDue(now) {
+  if (now < run.retryAt) return false;
+  settled.clear();
+  return true;
+}
+
+// Le passage de routine : toutes les QUIET_MS, ou à la demande de la page (`looks.again`), ou pour un lien public tant que des lignes arrivent.
+const routineDue = (elapsed, steady) => elapsed >= QUIET_MS || looks.again || (watch.pull && steady);
+
+// Demande à Grist ce qui a changé depuis le coup d'œil précédent. Rend si un passage est dû, ou `undefined` quand Grist n'a pas répondu
+// (la comparaison est alors laissée ou retentée, voir nextCompare) : c'est au coup d'œil sur les journaux de décider.
+async function askChanges(elapsed, steady, now) {
+  const changes = await docChanges(watch.hash).catch(() => ({ hash: watch.hash, tables: null }));
+  const verdict = changeVerdict(changes, watch.hash);
+  ({ fails: watch.fails, keep: watch.compare } = nextCompare(watch.fails, verdict));
+  if (verdict !== 'answered') return undefined;
+  const touched = changes.hash === watch.hash ? [] : touchedTables(changes.tables, watch.tables);
+  const mine = watch.own;
+  watch.hash = changes.hash;
+  watch.own = false;
+  forgetSettled(touched);
+  if (touched === null || routineDue(elapsed, steady)) return true;
+  return afterCompare(touched, mine, now);
+}
+
+// Une table que Grist dit changée n'est plus tenue pour réglée (`touched` null : toutes).
+function forgetSettled(touched) {
+  if (touched === null) settled.clear();
+  else for (const [key, was] of settled) if ([was.dest, ...(was.deps || [])].some(table => touched.includes(table))) settled.delete(key);
 }
 
 // Onglet en arrière-plan : la page reste en secours. Une fois par HIDDEN_MS, elle demande à Grist la plus récente ligne ouverte de
@@ -72,11 +89,7 @@ export async function dueHidden() {
   if (run.busy || now - looks.hiddenAt < HIDDEN_MS) return false;
   looks.hiddenAt = now;
   looks.hidden = true;
-  if (state.failure) {
-    if (now < run.retryAt) return false;
-    settled.clear();
-    return true;
-  }
+  if (state.failure) return retryDue(now);
   if (!watch.journals.length) return false;
   const verdicts = await Promise.all(watch.journals.map(journal => glance(journal, false)));
   return verdicts.includes('work');
@@ -95,21 +108,31 @@ async function glance(journal, deep) {
   const known = looks.known.get(journal);
   const newest = open[0] || null;
   const now = Date.now();
-  let waited = looks.waited.get(journal) || null;
-  if (waited && waited.mark !== rowMark(newest)) {
-    const still = newest ? await pickRows(journal, { filter: { id: [waited.id], [APPLIED_COL]: [false] }, limit: 1 }) : [];
-    if (!still) return 'mute';
-    if (!still.some(row => rowMark(row) === waited.mark)) waited = null;
-  }
+  const waited = await waitedRow(journal, newest);
+  if (waited === undefined) return 'mute';
   // La ligne que cette page attendait n'est plus ouverte : un autre poste l'a traitée, il travaille.
   if (looks.waited.has(journal) && !waited) looks.yields.set(journal, now + YIELD_MS);
   const verdict = openVerdict(known, newest, { waited, patient: patientFor(journal, now), now });
-  if (verdict === 'wait') looks.waited.set(journal, waited || { mark: rowMark(newest), id: newest.id, since: now, raw: isRaw(newest) });
-  else looks.waited.delete(journal);
-  if (verdict === 'work' && waited) looks.forced.add(journal);
+  keepWaiting(journal, verdict, waited, newest, now);
   if (verdict !== 'same' || !deep) return verdict;
   const beyond = await pickRows(journal, { filter: { id: idsBeyond(known.topId) }, limit: 1 });
   return beyond && beyond.length ? 'changed' : 'same';
+}
+
+// La ligne que cette page laissait à un autre poste, si elle est encore ouverte ; null sinon. `undefined` : Grist n'a pas répondu.
+async function waitedRow(journal, newest) {
+  const waited = looks.waited.get(journal) || null;
+  if (!waited || waited.mark === rowMark(newest)) return waited;
+  const still = newest ? await pickRows(journal, { filter: { id: [waited.id], [APPLIED_COL]: [false] }, limit: 1 }) : [];
+  if (!still) return undefined;
+  return still.some(row => rowMark(row) === waited.mark) ? waited : null;
+}
+
+// Ce que le verdict change à l'attente de cette page : elle laisse la ligne ('wait'), la prend ('work', `forced`), ou n'attend plus.
+function keepWaiting(journal, verdict, waited, newest, now) {
+  if (verdict === 'wait') looks.waited.set(journal, waited || { mark: rowMark(newest), id: newest.id, since: now, raw: isRaw(newest) });
+  else looks.waited.delete(journal);
+  if (verdict === 'work' && waited) looks.forced.add(journal);
 }
 
 // Passage qui ne sert qu'à mettre l'écran à jour (un autre poste a recopié) : rien ne presse, et jamais plus d'un par minute.

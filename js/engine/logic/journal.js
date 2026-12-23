@@ -74,17 +74,22 @@ export function parseLot(text) {
   const lot = parseJson(text);
   if (!lot || !Array.isArray(lot.lignes) || lot.lignes.length > MAX_LINES) return null;
   const lines = lot.lignes.filter(validLine).map(([key, order, deleted, data]) => ({ key: String(key), order: order ?? null, deleted: isTrue(deleted), data }));
-  const big = keyStrings(lot.tropGros).slice(0, MAX_BIG);
-  const rest = Number.isInteger(lot.restant) && lot.restant >= 0 ? Math.min(lot.restant, MAX_REST) : null;
-  const announced = lot.bilan;
-  const tally = announced && Number.isInteger(announced.n) && announced.n >= 0 && Number.isFinite(announced.t) ? { n: announced.n, t: announced.t } : null;
-  const recent = tally ? recentEntries(announced.r) : [];
-  const absent = absentColumns(lot.absentes);
+  const tally = lotTally(lot.bilan);
   return {
-    lines, total: Number(lot.total) || lines.length, big, ...(rest === null ? {} : { rest }), ...(tally ? { tally } : {}), ...(recent.length ? { recent } : {}),
-    ...(lot.trop === true ? { tooBig: true } : {}), ...(absent.length ? { absent } : {}),
+    lines, total: Number(lot.total) || lines.length, big: keyStrings(lot.tropGros).slice(0, MAX_BIG),
+    ...lotOptions({ rest: lotRest(lot.restant), tally, recent: tally ? recentEntries(lot.bilan.r) : [], tooBig: lot.trop === true, absent: absentColumns(lot.absentes) }),
   };
 }
+
+// Combien de lignes la SOURCE annonce encore (`restant`), au plus MAX_REST ; null si elle ne le dit pas.
+const lotRest = value => (Number.isInteger(value) && value >= 0 ? Math.min(value, MAX_REST) : null);
+// Le bilan annoncé : { n, t } ; null s'il manque ou est illisible.
+const lotTally = announced => (announced && Number.isInteger(announced.n) && announced.n >= 0 && Number.isFinite(announced.t) ? { n: announced.n, t: announced.t } : null);
+// Les champs d'un lot que la SOURCE n'a pas dits sont absents de l'objet rendu (jamais nuls ni vides).
+const lotOptions = ({ rest, tally, recent, tooBig, absent }) => ({
+  ...(rest === null ? {} : { rest }), ...(tally ? { tally } : {}), ...(recent.length ? { recent } : {}),
+  ...(tooBig ? { tooBig: true } : {}), ...(absent.length ? { absent } : {}),
+});
 
 // Dernières modifications annoncées par un bilan : au plus RECENT_MAX entrées [début de clé, heure], les autres sont écartées.
 const recentEntries = list => (Array.isArray(list) ? list : []).filter(e => Array.isArray(e) && typeof e[0] === 'string' && e[0] && e[0].length <= 4 * KEY_PREFIX && Number.isFinite(e[1]))
@@ -199,47 +204,62 @@ export const touchedTables = (changed, watched) => (changed === null ? null
 // n'est ni dépliée ni effacée : `clock` = { late (retard vu, en secondes), held (lignes qui attendent) }.
 export function planUnpack(journalRows, journalTable, { exportId = null, max = Infinity, now = Infinity, bad = new Set(), bare = new Set(), sure = new Set() } = {}) {
   const all = journalRows.filter(r => isRaw(r) && !(exportId && r[TYPE_COL] === KIND.part && r[EXPORT_COL] === exportId)).sort((a, b) => a.id - b.id);
-  const added = [];
-  const removed = [];
-  const gaps = { missing: new Map(), big: new Map(), arrived: new Map(), resent: new Set(), tally: new Map(), recent: new Map(), absent: new Map() };
-  let rejected = 0;
-  let ended;
-  let seen = 0; // lignes brutes examinées : celles qui attendent un poste à l'heure ne comptent pas dans `max`
-  let late = 0;
-  const held = [];
-  const schemas = new Map(journalRows.filter(r => !isRaw(r) && !isBlank(r[SCHEMA_COL])).sort((a, b) => a.id - b.id).map(r => [r[TABLE_COL], r[SCHEMA_COL]]));
+  const run = {
+    added: [], removed: [], gaps: newGaps(), rejected: 0, ended: undefined, late: 0, held: [],
+    seen: 0, // lignes brutes examinées : celles qui attendent un poste à l'heure ne comptent pas dans `max`
+    schemas: new Map(journalRows.filter(r => !isRaw(r) && !isBlank(r[SCHEMA_COL])).sort((a, b) => a.id - b.id).map(r => [r[TABLE_COL], r[SCHEMA_COL]])),
+  };
+  const judge = { exportId, now, bad, bare, sure };
   for (const got of all) {
-    if (removed.length >= max) break;
-    seen++;
-    const row = bare.has(got.id) ? { ...got, [SCHEMA_COL]: '' } : got;
-    const clock = rowLimit(row, now, sure);
-    const { limit } = clock;
-    const read = bad.has(row.id) ? null : readRaw(row, exportId, limit);
-    if (!bad.has(row.id) && clock.wait && held.length < HELD_MAX && waitsForClock(row, read, exportId, limit, clock.wait)) {
-      held.push(row.id);
-      late = Math.max(late, clock.late);
-      continue;
-    }
-    removed.push(row.id);
-    if (read && clock.late && !clock.wait) late = Math.max(late, clock.late); // seule une ligne vérifiée dit le retard
-    if (!read) {
-      rejected++;
-      continue;
-    }
-    ended = read.end ? { at: typeof row[RECEIVED_COL] === 'number' ? row[RECEIVED_COL] : null } : null;
-    if (read.end) continue;
-    const lines = read.lot ? read.lot.lines.filter(l => !(l.order > limit)) : null;
-    rejected += read.lot ? read.lot.lines.length - lines.length : 0;
-    const rows = unpackedRows(row, read, lines, schemas.get(read.table));
-    for (const r of rows) if (!isBlank(r[SCHEMA_COL])) schemas.set(read.table, r[SCHEMA_COL]);
-    added.push(...rows);
-    if (read.lot) noteGaps(gaps, read.table, read.lot, !isBlank(row[RESEND_COL]));
+    if (run.removed.length >= max) break;
+    run.seen++;
+    unpackRow(run, got, judge);
   }
+  return unpackResult(journalTable, run, all.length);
+}
+
+const newGaps = () => ({ missing: new Map(), big: new Map(), arrived: new Map(), resent: new Set(), tally: new Map(), recent: new Map(), absent: new Map() });
+
+// Une ligne brute : attend (poste en retard), est rejetée, ou est dépliée ; dans les deux derniers cas elle est effacée.
+function unpackRow(run, got, { exportId, now, bad, bare, sure }) {
+  const row = bare.has(got.id) ? { ...got, [SCHEMA_COL]: '' } : got;
+  const clock = rowLimit(row, now, sure);
+  const { limit } = clock;
+  const read = bad.has(row.id) ? null : readRaw(row, exportId, limit);
+  if (!bad.has(row.id) && waitsHere(run, row, read, exportId, clock)) {
+    run.held.push(row.id);
+    run.late = Math.max(run.late, clock.late);
+    return;
+  }
+  run.removed.push(row.id);
+  if (read && clock.late && !clock.wait) run.late = Math.max(run.late, clock.late); // seule une ligne vérifiée dit le retard
+  if (!read) {
+    run.rejected++;
+    return;
+  }
+  run.ended = read.end ? { at: typeof row[RECEIVED_COL] === 'number' ? row[RECEIVED_COL] : null } : null;
+  if (!read.end) keepRow(run, row, read, limit);
+}
+
+// La ligne attend-elle l'heure de ce poste (dans la limite de HELD_MAX lignes qui attendent) ?
+const waitsHere = (run, row, read, exportId, clock) => clock.wait && run.held.length < HELD_MAX && waitsForClock(row, read, exportId, clock.limit, clock.wait);
+
+// Les versions d'une ligne lue : celles datées du futur sont rejetées, les autres déplient la ligne ; les écarts du lot sont notés.
+function keepRow(run, row, read, limit) {
+  const lines = read.lot ? read.lot.lines.filter(l => !(l.order > limit)) : null;
+  run.rejected += read.lot ? read.lot.lines.length - lines.length : 0;
+  const rows = unpackedRows(row, read, lines, run.schemas.get(read.table));
+  for (const r of rows) if (!isBlank(r[SCHEMA_COL])) run.schemas.set(read.table, r[SCHEMA_COL]);
+  run.added.push(...rows);
+  if (read.lot) noteGaps(run.gaps, read.table, read.lot, !isBlank(row[RESEND_COL]));
+}
+
+function unpackResult(journalTable, { added, removed, gaps, rejected, ended, late, held, seen }, total) {
   const plain = map => Object.fromEntries(map);
   return {
     added, removed, actions: unpackActions(journalTable, added, removed),
     missing: plain(gaps.missing), big: plain(gaps.big), arrived: plain(gaps.arrived), resent: [...gaps.resent], tally: plain(gaps.tally),
-    recent: Object.fromEntries([...gaps.recent].map(([table, byPrefix]) => [table, [...byPrefix]])), absent: plain(gaps.absent), rejected, left: all.length - seen,
+    recent: Object.fromEntries([...gaps.recent].map(([table, byPrefix]) => [table, [...byPrefix]])), absent: plain(gaps.absent), rejected, left: total - seen,
     ...(ended === undefined ? {} : { ended }),
     ...(late || held.length ? { clock: { late: Math.round(late), held: held.length } } : {}),
   };
