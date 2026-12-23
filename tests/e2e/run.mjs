@@ -1134,7 +1134,7 @@ try {
     await waitFor(async () => Math.abs(await lastTime() - second) <= 1000, 'ligne du dernier envoi mise à jour sans clic', 90000);
     assert.equal(await history.locator('[data-last-send]').count(), 1, 'une seule ligne de dernier envoi');
     // L'état du destinataire dit la même chose (même source : Grist).
-    await widget().getByText(/Dernier envoi déposé chez le destinataire/).first().waitFor();
+    await widget().getByText(/Dernier envoi déposé : /).first().waitFor();
     // Effacer l'historique : les événements du widget partent, le dernier envoi ordinaire (état de Grist) reste visible.
     await history.getByRole('button', { name: 'Effacer l’historique' }).click();
     await dialogButton('Effacer l’historique').click();
@@ -1254,8 +1254,15 @@ try {
     assert.equal(await card.locator('.pill-ok').count(), 0, 'pas « À jour » tant que le widget n’est sur aucune table reçue');
     assert.ok(await missing.evaluate(node => node.classList.contains('msg-warn')), 'avis orange');
     await missing.getByText('Le widget n’est sur la page d’aucune table reçue').waitFor();
-    await missing.getByText(/Si vous ouvrez la page de Fiches, il s’arrête et rien de nouveau n’y arrive/).waitFor();
     assert.equal(await missing.getByRole('button', { name: 'Ajouter le widget à la page de Fiches' }).count(), 1, 'le bouton est dans l’avis');
+    // Le pourquoi est replié derrière « En savoir plus » : la carte montre d'abord son bouton.
+    const why = missing.getByText(/Si vous ouvrez la page de Fiches, il s’arrête et rien de nouveau n’y arrive/);
+    assert.equal(await why.isVisible(), false, 'l’explication de l’avis est repliée');
+    const more = missing.locator('summary', { hasText: 'En savoir plus' });
+    await more.click();
+    await why.waitFor();
+    await more.click();
+    await why.waitFor({ state: 'hidden' });
     if (process.env.SHOTS) await card.screenshot({ path: join(process.env.SHOTS, 'widget-a-ajouter.png') });
     await shot('44-cible-ajouter-widget', 'card');
     await widget().locator('.card-actions').first().scrollIntoViewIfNeeded();

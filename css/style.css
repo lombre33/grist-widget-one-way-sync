@@ -142,7 +142,12 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 .formulas-panel { margin-top: 8px; }
 .person-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .person-who { font-weight: 600; overflow-wrap: anywhere; }
-.person-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.person-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Un destinataire sur deux rangées : son nom et son état, puis son dernier envoi et ses boutons (qui repassent dessous quand la place manque). */
+.person-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 4px; }
+.person-row > .person-lines { flex: 1 1 200px; min-width: 0; }
+.person-row > .person-lines > p:first-child { margin-top: 0; }
+.person-row > .person-actions { margin-left: auto; }
 .offer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px;
   padding: 6px 8px; border-radius: var(--radius); background: var(--accent-soft); }
 
@@ -151,6 +156,14 @@ main { padding: 12px; max-width: 760px; margin: 0 auto; }
 .notice-title { display: block; }
 .notice > p { margin: 3px 0 0; }
 .notice > .card-actions { margin-top: 8px; }
+/* Avis sur une rangée (titre et bouton), et ses explications repliées (ui.js : notice, `row` et `more`). */
+.notice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.notice-row > .notice-title { flex: 1 1 200px; }
+.notice-row > .card-actions { margin-top: 0; }
+.more-block { font-size: 12.5px; }
+.more-block > summary { display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; list-style: none; }
+.more-block > summary::-webkit-details-marker { display: none; }
+.more-block > p { margin: 0 0 3px; }
 .fold { margin-top: 6px; }
 .fold > summary { cursor: pointer; color: var(--accent-ink); font-weight: 600; }
 /* Suite d'un texte long (`brief`) : « En savoir plus » suit la phrase ; déplié, le reste vient dessous. */
@@ -274,8 +287,11 @@ details.guide.tuto-step.linked:not([open]) { display: none; }
   background: transparent; color: var(--text-muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .modal-x:hover { background: var(--surface-sunken); color: var(--text); }
 .modal-body { flex: 1 1 auto; min-height: 0; padding: 0 14px 8px; overflow: auto; overflow-wrap: anywhere; }
-.steps { display: flex; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 12px; flex-wrap: wrap; }
-.steps-where { margin: -4px 0 10px; }
+/* Assistants : les étapes restent sous le titre, hors de la partie qui défile ; la pastille dit dans quel document on est. */
+.steps-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; flex: none; padding: 0 14px 8px; }
+.steps { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; flex-wrap: wrap; }
+.steps-where { font-size: 12px; color: var(--text-muted); border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+.steps-where[hidden] { display: none; }
 .steps li { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
 .steps li + li::before { content: ""; width: 10px; height: 1px; background: var(--border-strong); margin-right: 2px; }
 .steps .step-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); font-size: 12px; }

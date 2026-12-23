@@ -47,29 +47,38 @@ export const smallButton = (label, iconName, onclick, { kind = '', disabled = fa
   class: `btn btn-small ${kind}`, type: 'button', disabled, title, onclick,
 }, icon(iconName), label);
 
+// Ce que la personne a déplié (« En savoir plus ») le reste d'un dessin à l'autre : les onglets se redessinent toutes les 10 secondes.
+const unfolded = new Set();
+const keepUnfolded = mark => e => (e.currentTarget.open ? unfolded.add(mark) : unfolded.delete(mark));
+
 // Avis d'une carte : un seul composant. Le ton dit la gravité : « info » (à savoir), « warn » (à décider ou à
 // surveiller), « err » (ne marche plus ; annoncé aux lecteurs d'écran). Un avis qui demande un geste a un
 // titre, une ou deux phrases et ses boutons ; une simple information tient en une phrase (`message`).
 // `body` : nœuds en plus des phrases (tableau, liste) ; `attrs` : attributs de l'avis (data-…).
-/** @param {{ tone?: string, title?: string, lines?: any[], body?: any, actions?: any[], className?: string, [attribute: string]: any }} [options] */
-export function notice({ tone = 'info', title = '', lines = [], body = [], actions = [], className = '', ...attrs } = {}) {
+// `row` : le titre et ses boutons tiennent sur une rangée (les boutons repassent dessous quand la place manque) ; `more` : les
+// phrases qui expliquent, repliées derrière « En savoir plus » (`foldId` distingue deux avis de même titre).
+/** @param {{ tone?: string, title?: string, lines?: any[], more?: any[], foldId?: string, row?: boolean, body?: any, actions?: any[], className?: string,
+ *   [attribute: string]: any }} [options] */
+export function notice({ tone = 'info', title = '', lines = [], more = [], foldId = '', row = false, body = [], actions = [], className = '', ...attrs } = {}) {
+  const head = title ? el('strong', { class: 'notice-title' }, title) : null;
+  const buttons = actions.length ? el('div', { class: 'card-actions' }, actions) : null;
+  const folded = more.filter(Boolean);
   return el('div', { class: `msg msg-${tone} notice${className ? ` ${className}` : ''}`, role: tone === 'err' ? 'alert' : 'status', ...attrs },
-    title ? el('strong', { class: 'notice-title' }, title) : null,
+    row ? el('div', { class: 'notice-row' }, head, buttons) : head,
     lines.filter(Boolean).map(line => el('p', { class: 'small' }, line)),
+    folded.length ? el('details', { class: 'more-block', open: unfolded.has(`${title}:${foldId}`), ontoggle: keepUnfolded(`${title}:${foldId}`) },
+      el('summary', {}, t('common.more')), folded.map(line => el('p', { class: 'small' }, line))) : null,
     body,
-    actions.length ? el('div', { class: 'card-actions' }, actions) : null);
+    row ? null : buttons);
 }
 
 // Texte long d'une carte : l'essentiel se lit d'emblée, le reste se déplie (« En savoir plus »). C'est le texte qui porte la
-// coupure (« ¶ », voir i18n.js) ; sans elle, il est rendu tel quel. Ce que la personne a déplié le reste d'un dessin à l'autre
-// (les onglets se redessinent toutes les 10 secondes) ; `id` distingue deux avis du même texte (table, destinataire).
-const unfolded = new Set();
+// coupure (« ¶ », voir i18n.js) ; sans elle, il est rendu tel quel. `id` distingue deux avis du même texte (table, destinataire).
 export function brief(key, vars = {}, id = '') {
   const [lead, ...rest] = tParts(key, vars);
   if (!rest.length) return lead;
   const mark = `${key}:${id}`;
-  const keep = e => (e.currentTarget.open ? unfolded.add(mark) : unfolded.delete(mark));
-  return [lead, ' ', el('details', { class: 'more-text', open: unfolded.has(mark), ontoggle: keep },
+  return [lead, ' ', el('details', { class: 'more-text', open: unfolded.has(mark), ontoggle: keepUnfolded(mark) },
     el('summary', {}, t('common.more')), el('span', { class: 'more-rest' }, rest.join(' ')))];
 }
 
@@ -263,13 +272,16 @@ function leaveDialog(canSave) {
 // `buttons(list)` change les boutons seuls ; `setSteps(labels)` raccourcit le parcours (lien public).
 export function openWizard({ title, steps, onClose, guard = null, place = '' }) {
   const stepList = el('ol', { class: 'steps' });
-  // Où l'on en est et dans quel document (`place` : 'source' ou 'target') : la mise en place se fait dans deux documents,
-  // la personne doit savoir à tout moment lequel elle a sous les yeux.
-  const where = el('p', { class: 'steps-where muted small', hidden: !place });
+  // Dans quel document (`place` : 'source' ou 'target') : la mise en place se fait dans deux documents, la personne doit savoir à
+  // tout moment lequel elle a sous les yeux. Une pastille le dit à côté des étapes ; son info-bulle dit aussi où l'on en est.
+  const where = el('span', { class: 'steps-where', hidden: !place });
   const content = el('div', { class: 'form' });
   // `onClose` ne reçoit rien : Échap ferme avec `false`, qui ne doit pas arriver aux fonctions de
   // dessin (`renderSource(root = container)` dessinerait dans `false`).
-  const modal = openModal({ title, body: [stepList, where, content], onClose: () => onClose && onClose(), width: 720, guard });
+  const modal = openModal({ title, body: content, onClose: () => onClose && onClose(), width: 720, guard });
+  // Les étapes restent sous le titre, hors de la partie qui défile : on sait toujours où l'on en est.
+  const scroller = modal.frame.querySelector('.modal-body');
+  scroller.before(el('div', { class: 'steps-bar' }, stepList, where));
   let shown = -1;
   return {
     close: () => modal.close(),
@@ -281,13 +293,18 @@ export function openWizard({ title, steps, onClose, guard = null, place = '' }) 
       stepList.replaceChildren(...steps.map((label, i) => el('li', {
         class: i < index ? 'done' : i === index ? 'current' : 'locked', 'aria-current': i === index ? 'step' : null,
       }, el('span', { class: 'step-num', 'aria-hidden': 'true' }, i < index ? icon('check') : String(i + 1)), label)));
-      if (place) where.textContent = t(`wizard.${index < steps.length ? 'step' : 'end'}.${place}`, { n: index + 1, total: steps.length });
+      if (place) {
+        where.textContent = t(`wizard.role.${place}`);
+        where.title = t(`wizard.${index < steps.length ? 'step' : 'end'}.${place}`, { n: index + 1, total: steps.length });
+      }
       content.replaceChildren(...[body].flat().filter(Boolean));
       modal.setButtons(buttons);
-      if (index === shown) return; // même étape redessinée : le focus reste où il est
+      if (index === shown) return; // même étape redessinée : le focus et le défilement restent où ils sont
       shown = index;
+      // Une étape s'ouvre en haut : ni la position de l'étape d'avant, ni le champ qui prend le focus ne la font défiler.
       const first = content.querySelector('textarea:not([readonly]), input') || modal.footer.querySelector('.btn-primary');
-      if (first) first.focus();
+      if (first) first.focus({ preventScroll: true });
+      scroller.scrollTop = 0;
     },
     // Première étape (`fn`) : une erreur (lecture refusée, réseau) s'affiche dans la fenêtre, avec
     // Fermer, au lieu de laisser une fenêtre vide.

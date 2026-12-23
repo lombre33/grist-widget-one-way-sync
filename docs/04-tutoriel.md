@@ -44,8 +44,8 @@ export ; l'**invitation**, le code qui le lui propose ; le **journal**, la table
 arrivent d'abord ; le **lien du formulaire**, l'adresse par laquelle la SOURCE les y dépose. Ce lexique
 est aussi en tête de l'onglet **Tutoriel** du widget (« Les mots du widget »).
 
-**Se repérer.** Sous la barre d'étapes, chaque assistant dit où l'on en est et dans quel document :
-« Étape 3 sur 4. Vous êtes dans le document qui reçoit (la CIBLE). » Dans les cartes, un avis long tient
+**Se repérer.** Sous son titre, chaque assistant garde sa liste d'étapes à l'écran, et une pastille dit dans
+quel document on est : « Document qui envoie » ou « Document qui reçoit ». Dans les cartes, un avis long tient
 en une ou deux phrases suivies de **En savoir plus**, qui déplie le reste (causes possibles, détail) ; ce
 qui est déplié le reste d'un rafraîchissement à l'autre.
 

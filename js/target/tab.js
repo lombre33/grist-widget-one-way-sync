@@ -178,7 +178,7 @@ function targetPage(groups, cards, { owner, out, status }) {
     owner ? rulesRefusedNotice() : null,
     out,
     lostList.length ? el('div', { class: 'cards' }, lostList.map(lost => lostCard(lost, owner))) : null,
-    cards.length ? el('div', { class: 'cards' }, cards, el('p', { class: 'muted small', title: t('recv.auto.detail') }, t('recv.auto'))) : empty,
+    cards.length ? el('div', { class: 'cards' }, cards) : empty,
     status,
     roleGuide({ you: 'target' })].filter(Boolean);
 }
@@ -363,9 +363,10 @@ function freshLine(group, status) {
   if (group.waiting) return null;
   const { stats } = group;
   const at = stats && stats.last ? dateText(stats.last * 1000) : '';
-  const count = stats && stats.n ? t('recv.arrival.count', { n: stats.n }) : null;
-  if (!['ok', 'widget'].includes(status) || (stats && stats.raw)) return at ? el('p', { class: 'muted small', title: count }, t('recv.arrival', { at })) : null;
-  return el('p', { class: 'fresh', 'data-fresh': '', title: count }, icon('check'), t(at ? 'recv.fresh' : 'recv.fresh.undated', { at }));
+  // L'info-bulle de la ligne dit comment la carte se tient à jour (page ouverte, à quel rythme) et combien de versions sont arrivées.
+  const how = [t('recv.auto'), t('recv.auto.detail'), stats && stats.n ? t('recv.arrival.count', { n: stats.n }) : null].filter(Boolean).join(' ');
+  if (!['ok', 'widget'].includes(status) || (stats && stats.raw)) return at ? el('p', { class: 'muted small', title: how }, t('recv.arrival', { at })) : null;
+  return el('p', { class: 'fresh', 'data-fresh': '', title: how }, icon('check'), t(at ? 'recv.fresh' : 'recv.fresh.undated', { at }));
 }
 
 const reportButton = () => smallButton(t('recv.action.report'), 'copy', (e) => {
@@ -440,9 +441,10 @@ function widgetNotice(group) {
     flash = { node: message(done.added ? 'ok' : 'info', t(done.added ? 'recv.widget.done' : 'recv.widget.already', { table: done.dest })), until: Date.now() + NOTICE_MS };
     await renderTarget();
   };
+  // Une rangée : ce qu'il y a à faire et son bouton ; le pourquoi et la suite se déplient (la carte montre d'abord ses boutons).
   return notice({
-    tone: 'warn', title: t('recv.widget.missing.title'), 'data-widget-missing': '',
-    lines: [candidates.length === 1 ? t('recv.widget.missing.one', { table: candidates[0] }) : t('recv.widget.missing.some'), t('recv.widget.missing.next')],
+    tone: 'warn', title: t('recv.widget.missing.title'), 'data-widget-missing': '', row: true, foldId: group.journal,
+    more: [candidates.length === 1 ? t('recv.widget.missing.one', { table: candidates[0] }) : t('recv.widget.missing.some'), t('recv.widget.missing.next')],
     actions: [button(widgetLabel(candidates), 'plus', e => run(e.currentTarget, container.querySelector('.out'), add), 'btn-primary')],
   });
 }

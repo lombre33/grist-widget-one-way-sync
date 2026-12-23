@@ -494,14 +494,13 @@ function errorText(h, syncCols) {
 // qu'un envoi bouge (voir tickFlows).
 function personRow(exp, h, ownerOnly, out, { syncCols, note }) {
   const [status] = hookStatus(h);
-  const slot = { pill: el('span', {}), lines: el('div', {}), syncCols, status };
+  const slot = { pill: el('span', {}), lines: el('div', { class: 'person-lines' }), syncCols, status };
   personSlots.set(h.id, slot);
   fillPerson(slot, h);
   return el('li', { class: 'person', 'data-memo': h.fields.memo || '' },
     el('div', { class: 'person-head' }, el('span', { class: 'person-who', title: personLabel(h) }, personWho(h)), slot.pill),
     personNotices(exp, h, status, note),
-    slot.lines,
-    personActions(exp, h, { status, ownerOnly, out, syncCols }));
+    el('div', { class: 'person-row' }, slot.lines, personActions(exp, h, { status, ownerOnly, out, syncCols })));
 }
 
 // Texte d'une pause d'office selon sa raison (autoPauseKind) ; une raison inconnue ou ancienne ('link') garde le texte général.
@@ -542,9 +541,13 @@ function fillPerson(slot, h) {
   const failing = status === 'error';
   slot.status = status;
   slot.pill.replaceChildren(statusPill(status, tone));
+  // Le dernier envoi et ce qui attend tiennent sur une ligne ; la phrase entière du dernier envoi est son info-bulle.
+  const facts = [
+    u.lastSuccessTime ? el('span', { class: 'muted', title: t('send.lastOk.detail') }, t('send.lastOk', { at: dateText(u.lastSuccessTime) })) : null,
+    u.numWaiting ? el('span', {}, t('send.waiting', { n: u.numWaiting })) : null,
+  ].filter(Boolean);
   slot.lines.replaceChildren(...[
-    u.lastSuccessTime ? el('p', { class: 'muted small' }, t('send.lastOk', { at: dateText(u.lastSuccessTime) })) : null,
-    u.numWaiting ? el('p', { class: 'small' }, t('send.waiting', { n: u.numWaiting })) : null,
+    facts.length ? el('p', { class: 'small' }, facts.flatMap((fact, i) => (i ? [' · ', fact] : [fact]))) : null,
     failing ? el('p', { class: 'small text-danger' }, errorText(h, slot.syncCols)) : null,
     failing && u.lastErrorMessage ? el('p', { class: 'muted small' }, t('send.error.detail', { detail: maskKey(`${failureStatus(h) || ''} ${u.lastErrorMessage}`.trim()) })) : null,
   ].filter(Boolean));
@@ -692,22 +695,24 @@ function inviteRow(exp, inv, ownerOnly, out) {
         ? t('send.renf.pending', { who: personNameOf(exp, inv), at: dateText(inv.at * 1000) })
         : t('send.invite.pending', { at: dateText(inv.at * 1000) })),
       expired ? statusPill(inv.replaces ? 'renfExpired' : 'expired', 'err') : statusPill(inv.replaces ? 'renfWait' : 'invited', 'pending')),
-    el('p', { class: 'muted small' }, [back ? t('send.mode.echange') : until, inv.renforce ? t('send.renforce.on') : ''].filter(Boolean).join(' · ')),
-    el('div', { class: 'person-actions' },
-      wizardButton(back ? t('send.back.resume') : expired ? t('send.newCode.ok') : t('send.reply'), back ? 'link' : expired ? 'key' : 'paste',
-        () => openRecipient(exp, inv), { primary: true, ownerOnly }),
-      inv.journal && inv.ready ? wizardButton(t('send.back.again'), 'key', () => openRecipient(exp, { ...inv, ready: false }), { ownerOnly }) : null,
-      actionButton(t('send.action.cancel'), 'trash', () => cancelInvitation(inv), ownerOnly, out, { kind: 'btn-danger-text' })));
+    el('div', { class: 'person-row' },
+      el('div', { class: 'person-lines' }, el('p', { class: 'muted small' }, [back ? t('send.mode.echange') : until, inv.renforce ? t('send.renforce.on') : ''].filter(Boolean).join(' · '))),
+      el('div', { class: 'person-actions' },
+        wizardButton(back ? t('send.back.resume') : expired ? t('send.newCode.ok') : t('send.reply'), back ? 'link' : expired ? 'key' : 'paste',
+          () => openRecipient(exp, inv), { primary: true, ownerOnly }),
+        inv.journal && inv.ready ? wizardButton(t('send.back.again'), 'key', () => openRecipient(exp, { ...inv, ready: false }), { ownerOnly }) : null,
+        actionButton(t('send.action.cancel'), 'trash', () => cancelInvitation(inv), ownerOnly, out, { kind: 'btn-danger-text' }))));
 }
 
 function publicRow(exp, open, ownerOnly, out) {
   return el('li', { class: 'person' },
     el('div', { class: 'person-head' }, el('span', { class: 'person-who' }, t('send.public.label')), statusPill(open ? 'public' : 'publicOff', open ? 'ok' : 'pending')),
-    open ? null : el('p', { class: 'small' }, t('send.public.turnOn')),
     exp.tooBig.length ? message('warn', t('send.public.tooBig', { tables: exp.tooBig.join(', ') })) : null,
-    el('div', { class: 'person-actions' },
-      actionButton(t('send.public.code'), 'key', () => showPublicCode(exp), ownerOnly, out),
-      actionButton(t('send.public.stop'), 'unlink', () => stopPublic(exp), ownerOnly, out, { kind: 'btn-danger-text' })));
+    el('div', { class: 'person-row' },
+      el('div', { class: 'person-lines' }, open ? null : el('p', { class: 'small' }, t('send.public.turnOn'))),
+      el('div', { class: 'person-actions' },
+        actionButton(t('send.public.code'), 'key', () => showPublicCode(exp), ownerOnly, out),
+        actionButton(t('send.public.stop'), 'unlink', () => stopPublic(exp), ownerOnly, out, { kind: 'btn-danger-text' }))));
 }
 
 // Lien public coupé ici alors que le partage public de Grist reste ouvert (voir public-stay.js) : avis orange tant que Grist dit le
