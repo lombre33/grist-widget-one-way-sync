@@ -456,8 +456,8 @@ destinataires : 566, puis 432 ; étape « Contenu » d'un nouvel export (une tab
 pages qui défilent : 20 sur 31, puis 17 ; états de fenêtre qui défilent : 31 sur 50, puis 27 sur 52 (un assistant garde plus de contenu que 400 px n'en montrent ; ce qui change est que chaque étape s'ouvre en haut). **Mesure corrigée par rapport à
 l'audit** : un texte « long » ne compte que ce qui se voit (l'audit comptait aussi le contenu d'un `<details>` fermé) ; la 0.33.1 a été remesurée avec la même règle (scripts et relevés : `scripts-0.34.0/` et `releves/` du dossier de l'audit).
 **Page « avant / après » réelle pour Antoine** (dix planches de vraies captures, tableau complet des textes) : https://claude.ai/artifact/DHuFwuLtzWpwr1qMeftFTE
-- **À faire valider par Antoine (promis sur la carte de décision : « Les textes raccourcis et la création d'un export en deux étapes te sont montrés avant d'être gardés »)** : les textes du lot 3 et le changement 10. Ils sont sur `main` (qui ne se
-  publie pas) ; s'il en refuse un, il se défait à part (chaque changement est isolé ci-dessous). **Choix faits sans lui, à lui dire** : la ligne « Table d'état » quitte le pied de l'onglet Recevoir pour les Réglages (changement 11, montré dans la
+- **Validé par Antoine le 23 décembre** (carte « Garder l'export en deux étapes et les textes raccourcis ? », réponse « Garder les deux ») : le changement 10 et les textes du lot 3 restent.
+  **Choix faits sans lui, dits dans la page « avant / après »** : la ligne « Table d'état » quitte le pied de l'onglet Recevoir pour les Réglages (changement 11, montré dans la
   maquette) ; « Modifier » un export passe aussi à deux étapes, et les règles d'un Échange administré se règlent à l'étape Contenu ; une table tient en une ligne même quand une de ses colonnes ne part pas (la ligne la nomme : « ne part pas : … »).
 - **Lot 1, la place au contenu.** (1) Carte de réception : l'avis « Le widget n'est sur la page d'aucune table reçue » tient sur une rangée avec son bouton, ses explications sont sous « En savoir plus » (`notice({ row, more, foldId })`, état déplié
   gardé d'un dessin à l'autre : `unfolded`), « Mise à jour automatique… » est l'infobulle de la ligne d'état (`freshLine`). (2) Carte d'export : chaque destinataire sur deux rangées, boutons à droite (`.person-row`, `.person-lines`,
@@ -493,7 +493,7 @@ l'audit** : un texte « long » ne compte que ce qui se voit (l'audit comptait a
 - **Non mesuré** : Firefox, le Grist d'Antoine et DINUM, un lecteur d'écran, un panneau de moins de 420 px. **À reporter** dans le mode « un seul fichier » (branche `claude/project-thread-xoobyx`) avant sa fusion.
 - Testé : 742 essais unitaires et `npm run check` verts ; 26 séries e2e seules, une par une, puis le **parcours complet d'une traite, 118 étapes, vert** (vrai Grist 1.7.23, environ 47 minutes, avec les captures du tutoriel). **Relire les captures
   a trouvé ce que ni les essais ni la mesure n'avaient vu** : deux boutons bleus sur une carte de réception d'avant les clés de signature (« Ajouter le widget… » et « Renforcer la sécurité ») ; corrigé après le parcours (`oneBlue`), avec un contrôle
-  dans `renfSteps` ; séries RENF, STRUCTURE, WIDGETPAGE, NEWCOLS et MULTI repassées sur ce correctif, vertes (le parcours complet n'a pas été relancé : seule une classe CSS de bouton change). Mesure finale sur cette version : 83 écrans, aucun échec.
+  dans `renfSteps` ; séries RENF, STRUCTURE, WIDGETPAGE, NEWCOLS et MULTI repassées sur ce correctif, vertes, puis le parcours complet, vert en intégration continue sur le commit final (`5b1091d`). Mesure finale sur cette version : 83 écrans, aucun échec.
 
 ## Consignes GFS 010, 011 et 013 (23 décembre 2026, détail pour GFS dans `GFS-ETAT.md`)
 
