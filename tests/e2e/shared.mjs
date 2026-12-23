@@ -82,11 +82,14 @@ export function gestures({ page, env }) {
   const moreActions = () => openMore(widget());
   // Étape « Contenu » de l'assistant d'export : tout y est replié. `openColumns` déplie le choix des colonnes (avec les colonnes
   // Référence) de chaque table, `openAdvanced` le réglage avancé (ce qui part avec les données, les futures colonnes).
+  // L'étape se dessine après des lectures : on attend qu'elle soit là avant de compter ce qui est replié.
   async function openColumns() {
+    await dialog().locator('.table-block > .block-actions > button', { hasText: 'Choisir les colonnes' }).first().waitFor({ timeout: 30000 });
     const closed = dialog().locator('.table-block > .block-actions > button[aria-expanded="false"]', { hasText: 'Choisir les colonnes' });
     for (let left = await closed.count(); left > 0; left = await closed.count()) await closed.first().click();
   }
   async function openAdvanced() {
+    await dialog().locator('details.adv > summary').waitFor({ timeout: 30000 });
     const closed = dialog().locator('details.adv:not([open]) > summary');
     if (await closed.count()) await closed.click();
   }

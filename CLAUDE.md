@@ -408,44 +408,92 @@ Lu dans le code compilé des images Docker 1.7.22 et 1.7.23 (`docker cp <contene
 - **Essais, dans un vrai Grist 1.7.23** : parcours e2e complet vert (99 étapes, étape Protection comprise, environ 28 minutes sur 4 cœurs) ; `betises.mjs` `editeurSource,editeurCible,lecteurSource,lecteurCible` (le webhook arrive avec des éditeurs et lecteurs connectés, aucune erreur en console) ; `probe-surfaces.mjs` (223 routes refusées sur 415, comme avant) ; sondes jetables comparées 1.7.22 contre 1.7.23 (`apply` par un éditeur avec et sans droit de structure, éditeur sans lecture d'une colonne) : identiques aux trois tables ci-dessus près ; un éditeur sans droit de structure qui ouvre le widget de la CIBLE reçoit modification, ajout et suppression en 3 à 9 s, sur les deux versions. Non vérifié : DINUM lui-même (pare-feu et réglages de l'instance).
 - La branche V1 de la copie de structure (`claude/project-thread-wwc7x7`) utilise les mêmes actions : même verdict.
 
-## État : V0.33.1 (22 décembre 2026, audit externe, lot 7 : entretien, et un défaut du démarrage trouvé par le parcours)
+## Règles de code et d'essais (posées par l'audit externe, 22 décembre 2026 ; détail : V0.33.1 et V0.33.0 dans `docs/historique-versions.md`)
 
-V0.33.1 (fin de l'audit externe, constats M5 à M8 ; même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). **Moteur 5.11.1** (correctif : port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés,
-`formulas-golden` vert ; mêmes noms exportés ; dit dans `GFS-ETAT.md`). Rien ne change à l'écran ni dans un document, sauf le défaut du démarrage ci-dessous (écran seul, `js/main.js`).
-- **Défaut du widget trouvé par le parcours complet, corrigé : un onglet cliqué pendant le démarrage était recouvert par l'accueil** (`openFirstScreen`, `js/main.js`). `ready` passait à vrai AVANT les dernières lectures du premier écran
-  (`lostSynchro` et `isOwnerHere` : la liste des webhooks ; `readLost` : les partages) : un onglet cliqué pendant ces lectures était dessiné par son clic, puis l'accueil le recouvrait, l'onglet restant marqué choisi. Visible dans un document sans
-  rôle (accueil à deux tuiles, dont une table `Synchro` sans export) quand Grist répond lentement ; un second clic suffisait. Maintenant toutes les lectures passent avant `ready` (`roleTab`) : de la décision au dessin, plus aucune attente ; un clic
-  fait avant est honoré à la décision (`picked`), un clic fait après dessine lui-même. **C'était l'aléa de `protectSteps` noté depuis la 0.28.2** (« l'écran montre l'accueil », après une série lourde : le serveur chargé élargit la fenêtre), pris
-  à tort pour un rechargement de Grist ou l'état du serveur. Rejoué à coup sûr dans `protectSteps` (les requêtes `/webhooks` retardées de 2,5 s par `page.route`, clic une seconde après la première ; contre-épreuve : échoue sur le code
-  d'avant). **Règle, deux fois vérifiée ce jour** (voir aussi la V0.33.0) : un aléa d'e2e qui dépend de la charge est d'abord une course du widget à chercher ; l'écran au moment de l'échec et l'historique des actions du document le disent.
-- **Contrôle statique à chaque push (M7)** : `npm run check` (`tsc -p jsconfig.json`, TypeScript 7.1.2 en dépendance de développement ; `allowJs`, `checkJs`, `noEmit`, `strict` faux, `noUnusedLocals`) lit le JavaScript **tel qu'il est servi** : noms
-  importés qui n'existent pas, arguments en trop, noms jamais lus. Rien n'est compilé, **le widget reste sans dépendance ni étape de construction**. Étape `types` de `.github/workflows/tests.yml`. `tests/tools/types/grist.d.ts` déclare l'objet
-  `grist` de la page ; quelques notes de types JSDoc là où TypeScript ne devine pas (`/** @type {any} */`). Trouvé au premier passage : aucun défaut de comportement, six noms jamais lus (retirés). **Règle** : un fichier découpé ou une fonction
-  déplacée se vérifie par `npm run check` (les imports devenus inutiles et les noms oubliés y sortent).
-- **Pas de formateur automatique, par choix (M5, M7), à dire à Antoine** : reformater tout `js/` à largeur fixe aurait allongé des fonctions au-delà du seuil de 80 lignes de l'outil d'audit et produit un diff d'environ 18 000 lignes sans rien
-  changer. À la place, une garde : **aucune ligne de `js/` ne dépasse 200 caractères** (`tests/unit/lines.test.mjs` ; quarante lignes coupées, la plus longue en faisait 488 ; la liste des mots refusés dans une formule est un tableau,
-  `FORBIDDEN_WORDS`). 11 % des lignes dépassent toujours 120 caractères : inchangé. Un reformatage complet reste possible s'il le demande.
-- **Journal des versions du moteur hors du code (M5)** : `js/engine/VERSIONS.md` (la plus récente d'abord ; `tests/unit/engine.test.mjs` vérifie que sa première entrée est `ENGINE_VERSION`) ; `js/engine/version.js` ne garde que la règle et la
-  constante (16 lignes). **Une montée de version du moteur s'écrit dans `VERSIONS.md`**, plus dans `version.js`. Les commentaires qui racontaient l'histoire (dates, numéros de version, « Antoine a demandé ») sont réécrits au présent : un
-  commentaire dit ce que fait le code et pourquoi, l'histoire est ici et dans `docs/historique-versions.md`.
-- **`SECURITY.md` : « L'essentiel, en deux pages » en tête (M6)** : ce que le widget lit et écrit, qui peut quoi, les risques acceptés, ce que l'administrateur de l'instance doit régler ; le détail suit, inchangé.
-- **Ce fichier allégé (M6), choix du coordinateur du projet, pas d'Antoine (dit dans le fil, il peut le changer ; `git` garde l'ancien)** : les entrées « État précédent » sont dans `docs/historique-versions.md`, **telles quelles**, et ce
-  fichier n'en garde qu'une ligne par version (« Versions précédentes », plus bas) : 353 ko ramenés à 54 ko. **La règle pour la suite** est dite en tête de « Versions précédentes ». Les renvois des sections du haut vers une ancienne entrée nomment sa version.
-- **Plus gros fichiers découpés (M8), à l'identique** (déplacements vérifiés ligne à ligne, `npm run check`) : `js/engine/target/loop.js` (1 247 lignes ramenées à 667) garde le passage et la recopie ; le rythme est dans `target/due.js`
-  (`due`, `dueHidden`, `markOwnWrites`, `comparing`, `looking`), le dépliage et les sceaux dans `target/unpack.js` (`unpack`, `sealing`, `trusted`, `pull`), les colonnes des destinations dans `target/columns.js` (`prepareColumns`), l'état
-  commun dans `target/pass-state.js` (`state`, `watch`, `looks`, et `run` : les compteurs qui étaient des variables du module sont des champs, un module ne pouvant pas affecter la variable d'un autre). `loop.js` réexporte `state`, `comparing`
-  et `looking` : aucun import d'écran ni de GFS ne change. `js/target/tab.js` (888 lignes ramenées à 722) : l'historique dans `js/target/history.js`, les grilles de valeurs dans `js/target/values.js`. **`js/source/tab.js` (807 lignes) est
-  laissé** : ses cartes de fin dépendent de l'onglet dans les deux sens (import circulaire), l'audit disait « à surveiller plus qu'à corriger ».
-- **Hors code, pour Antoine (M10)** : une relecture humaine indépendante du cœur de confiance (`trust.js`, `journal.js`, règles d'accès, environ 1 500 lignes) avant une V1 diffusée largement. **M1 (code de contrôle de 6 caractères) : laissé,
-  décision close.** L'audit externe est traité en entier (lots 1 à 7, V0.31.7 à V0.33.1).
-- **Outil d'essai remis d'accord** : le mode `BEFORE=1` de `tests/e2e/silencieux.mjs` (le widget servi avec l'ancien texte des deux boucles, pour voir une panne avant et après) ne retrouvait plus la boucle de recopie depuis la 0.32.0 et
-  servait donc le texte d'aujourd'hui sans le dire. Texte d'avant refait, et chaque remplacement doit maintenant changer quelque chose, sinon l'outil s'arrête (`old`). **Règle** : un essai qui réécrit le code servi vérifie que sa réécriture s'applique.
-- **Essai corrigé après la poussée (22 décembre, sans changement du widget ni de version)** : l'un des deux parcours de la CI de la 0.33.1 s'est arrêté dans `exchangeSteps` (« retour à l'Échange à deux », `'plusieurs' !== ''`). L'essai
-  attendait le webhook du participant retiré, puis lisait aussitôt le formulaire de retour et la marque `HUB`, que `removeRecipient` n'écrit qu'après (webhook, clés, journal, note, marque : cinq écritures à la suite). Rejoué dans un vrai Grist, la
-  liste des webhooks retardée de 2,5 s : la marque vaut encore `plusieurs` juste après le webhook, le widget la retire seul 5 s plus tard. L'essai attend maintenant chaque effet. **Règle** : après une action du widget, un essai attend chaque
-  effet qu'il lit ; l'attente du premier ne vaut pas pour les suivants. **Limite connue, laissée** : une page fermée entre le webhook et la marque laisse l'Échange marqué « à plusieurs » (l'écho n'est plus tu, et A garde cochées les lignes Supprime au lieu de les effacer ; lu dans le code, pas essayé).
-- Testé : unit 741, `npm run check` sans erreur ; vrai Grist 1.7.23 : `ONLY_PROTECT=1` (échoue sur le démarrage d'avant, passe sur le nouveau) ; **parcours e2e complet vert d'un seul tenant, 118 étapes** (depuis ce worktree, sur le code final,
-  avec la 0.33.0, étape Protection comprise, 40 minutes). Un premier parcours, avant le correctif du démarrage, avait passé 101 étapes puis s'était arrêté sur ce défaut.
+- **Contrôle statique** : `npm run check` (`tsc -p jsconfig.json`, TypeScript en dépendance de développement, `allowJs`, `checkJs`, `noEmit`, `noUnusedLocals`) lit le JavaScript tel qu'il est servi ; étape `types` de la CI. Rien n'est compilé :
+  **le widget reste sans dépendance ni étape de construction**. Un fichier découpé ou une fonction déplacée se vérifie par `npm run check` (imports devenus inutiles, noms oubliés).
+- **Pas de formateur automatique, par choix** (il allongerait des fonctions au-delà du seuil de 80 lignes de l'outil d'audit). À la place : **aucune ligne de `js/` ne dépasse 200 caractères** (`tests/unit/lines.test.mjs`), une fonction reste sous
+  80 lignes et une complexité de 15 (`tests/tools/mesure-moteur.mjs` pour le moteur).
+- **Journal des versions du moteur** : `js/engine/VERSIONS.md` (la plus récente d'abord ; `tests/unit/engine.test.mjs` vérifie que sa première entrée est `ENGINE_VERSION`). Une montée de version du moteur s'y écrit, plus dans `version.js`. Elle n'a
+  lieu que si `js/engine/` change.
+- **Commentaires** : un commentaire dit ce que fait le code et pourquoi, au présent ; l'histoire (dates, versions, demandes d'Antoine) est ici et dans `docs/historique-versions.md`.
+- **Un aléa d'e2e qui dépend de la charge est d'abord une course du widget à chercher** (deux fois vérifié le 22 décembre : `markOwnWrites`, puis l'accueil qui recouvrait un onglet cliqué pendant le démarrage) : l'écran au moment de l'échec
+  (`tests/e2e/echec.png`) et l'historique des actions du document le disent. **Après une action du widget, un essai attend chaque effet qu'il lit** ; l'attente du premier ne vaut pas pour les suivants. Un essai qui réécrit le code servi vérifie que sa
+  réécriture s'applique.
+- **Avant un parcours complet** (118 étapes, environ 40 minutes, depuis un arbre de travail propre) : `node tests/tools/textes-des-essais.mjs <référence git>` dit les textes que les essais attendent et qui n'existent plus, et ceux qui sont
+  maintenant repliés derrière « En savoir plus ».
+- **Décisions closes** : M1 (code de contrôle de 6 caractères) reste tel quel. Hors code, pour Antoine : une relecture humaine indépendante du cœur de confiance (`trust.js`, `journal.js`, règles d'accès) avant une V1 diffusée largement.
+- **Limite connue, laissée** : une page fermée entre le retrait du webhook d'un participant et la marque `HUB` laisse l'Échange marqué « à plusieurs » (lu dans le code, pas essayé).
+
+## Règles d'interface (audit de l'interface du 23 décembre 2026, V0.34.0 ; tout est dans `js/ui.js` et `css/style.css`)
+
+À suivre pour tout écran nouveau ou retouché ; le détail des onze changements est dans l'« État » de la V0.34.0.
+- **Un seul bleu plein par écran** (par carte quand plusieurs cartes ont chacune leur action) : il va à l'action que l'état affiché demande. « Fermer » est neutre (`closeButtons`) ; le bouton de création d'une barre d'outils est neutre dès qu'une carte
+  existe ; dans une carte de réception, le bouton « Ajouter le widget… » n'est bleu que si l'état de la carte est « Widget à ajouter » (`widgetNotice(group, primary)`).
+  **Garde-fou** : `oneBlue(card)` (cartes d'export et de réception) ne laisse bleu que le premier bouton dans l'ordre de lecture ; une suggestion (« Renforcer la sécurité ») reste neutre.
+- **Un bouton grisé dit pourquoi** : `off(why)` (attributs `aria-disabled`, `title`, `data-why` ; jamais `disabled` seul sur un bouton d'action), `setOff(node, why)`, `lockBox(label, box, why)` pour une case ; `smallButton(…, { disabled, title })` et
+  l'option `why` d'un bouton de pied de fenêtre. Un clic sur un élément grisé montre sa raison (`.why-bubble`). Un seul rendu : pointillé, texte gris, sans transparence. Playwright compte `aria-disabled="true"` comme désactivé.
+- **Un seul écran vide** : `emptyState({ icon, title, text, action })`. **Tailles** : boutons 30 px, 26 px dans une barre d'outils, 24 px pour un petit bouton ; aucune zone de clic sous 24 px. Toute icône demandée est dessinée
+  (`tests/unit/icons.test.mjs`).
+- **Une demande d'accord tient en trois phrases** (ce qui se passe, ce qui reste, si cela s'annule) ; le reste va sous « Détails » : `confirmDialog({ body, details })`. Pas d'identifiant de document dans un titre ni dans une ligne d'historique
+  (`hookShown`).
+- **Un texte de plus de deux phrases se replie** : signe « ¶ » dans `i18n/*.json`, rendu par `brief(key, vars, id)` (l'essentiel, puis « En savoir plus ») ; une explication d'option va derrière « ? » (`helpButton`, `withHelp`), dans une fenêtre
+  seulement. Un avis de carte tient sur une rangée avec son bouton (`notice({ row, more, foldId })`).
+- **Assistants** (`openWizard`) : liste des étapes fixe sous le titre, pastille du document, chaque étape s'ouvre en haut. Un réglage que peu de gens touchent va sous « Réglage avancé » (`advancedFold`), replié tant que rien n'y est coché.
+- **Réglages** : « Pour moi, sur ce navigateur » (ce que `localStorage` garde) ou « Pour ce document » (ce qui s'écrit dans le document) ; un réglage nouveau va dans l'un des deux groupes.
+- **Essais** : un texte replié ne se lit qu'après un clic sur son `summary` ; `openColumns()` et `openAdvanced()` (`tests/e2e/shared.mjs`) déplient l'étape Contenu ; deux fenêtres empilées se visent par leur nom. **`getByRole` ne voit pas une case
+  rangée dans une partie repliée** (elle est hors de l'arbre d'accessibilité : `isChecked()` attend 30 s puis échoue) : déplier, puis lire. Un bloc qui contient un texte replié a deux `summary` : viser le sien (`:scope > summary`). La raison d'un choix
+  grisé est à deux endroits (son libellé, et le « ? » quand il y en a un) : viser `label[data-why]` ou `getByRole('note')`. Une expression régulière écrit `\s:\s` (le widget rend l'espace insécable du français).
+- **Mesure** : le parcours des 81 écrans et sa grille sont dans `/mnt/project-files/notes/audit-interface-2026-12-23/` (`scripts/walk.mjs`, `aggregate.mjs`) ; un texte « long » y compte plus de 200 caractères **visibles**.
+
+## État : V0.34.0 (23 décembre 2026, audit de l'interface : les onze changements, en quatre lots)
+
+V0.34.0. Consigne commune de GFS « toutes les apps : audit de l'interface » (23 décembre, transmise par Antoine : « Dans un fil dédié »). D'abord une étude, sans code (rapport https://claude.ai/artifact/UGRfFPtDHKaPntEMQTGaGZ, maquette avant / après
+https://claude.ai/artifact/DSpLCf9meTcZVnaf6Es58x, relevés dans `/mnt/project-files/notes/audit-interface-2026-12-23/`), puis Antoine, 23 décembre : **« c'est parfait ! Tu peux lancer les 11 chantiers »**. **Écrans, styles et textes seulement : aucun
+fichier de `js/engine/` ne change, le moteur reste 5.11.1** (dit dans `GFS-ETAT.md`). Mesuré avant et après sur les mêmes 81 écrans (vrai Grist 1.7.23, Chromium, panneau de 700 × 400) : deux bleus pleins sur 9 écrans, puis 0 ; éléments grisés sous 4,5 de contraste : 4 sur 8, puis 0 sur 7, et la raison dite : 1 sur 8, puis 7 sur 7 ; 7 hauteurs de bouton (de 16 à 34 px), puis 3 ; zones de clic sous 24 px :
+20 boutons ou liens et 110 cases, puis aucune ; textes de plus de 200 caractères visibles hors tutoriel et consignes par rôle : 30, puis 11 ; page de la carte de réception : 589 px, puis 400 (elle tient dans le panneau) ; carte d'export à deux
+destinataires : 566, puis 432 ; étape « Contenu » d'un nouvel export (une table) : 935 px, puis 333 ; fenêtres « Nouvelle table » 389 puis 141, « Créer la table d'état » 395 puis 161, réglages 426 puis 279 (elle tient sans défiler) ;
+pages qui défilent : 20 sur 31, puis 17 ; états de fenêtre qui défilent : 31 sur 50, puis 27 sur 52 (un assistant garde plus de contenu que 400 px n'en montrent ; ce qui change est que chaque étape s'ouvre en haut). **Mesure corrigée par rapport à
+l'audit** : un texte « long » ne compte que ce qui se voit (l'audit comptait aussi le contenu d'un `<details>` fermé) ; la 0.33.1 a été remesurée avec la même règle (scripts et relevés : `scripts-0.34.0/` et `releves/` du dossier de l'audit).
+**Page « avant / après » réelle pour Antoine** (dix planches de vraies captures, tableau complet des textes) : https://claude.ai/artifact/DHuFwuLtzWpwr1qMeftFTE
+- **À faire valider par Antoine (promis sur la carte de décision : « Les textes raccourcis et la création d'un export en deux étapes te sont montrés avant d'être gardés »)** : les textes du lot 3 et le changement 10. Ils sont sur `main` (qui ne se
+  publie pas) ; s'il en refuse un, il se défait à part (chaque changement est isolé ci-dessous). **Choix faits sans lui, à lui dire** : la ligne « Table d'état » quitte le pied de l'onglet Recevoir pour les Réglages (changement 11, montré dans la
+  maquette) ; « Modifier » un export passe aussi à deux étapes, et les règles d'un Échange administré se règlent à l'étape Contenu ; une table tient en une ligne même quand une de ses colonnes ne part pas (la ligne la nomme : « ne part pas : … »).
+- **Lot 1, la place au contenu.** (1) Carte de réception : l'avis « Le widget n'est sur la page d'aucune table reçue » tient sur une rangée avec son bouton, ses explications sont sous « En savoir plus » (`notice({ row, more, foldId })`, état déplié
+  gardé d'un dessin à l'autre : `unfolded`), « Mise à jour automatique… » est l'infobulle de la ligne d'état (`freshLine`). (2) Carte d'export : chaque destinataire sur deux rangées, boutons à droite (`.person-row`, `.person-lines`,
+  `.person-actions`), « Dernier envoi déposé : date » avec la phrase entière en infobulle (`send.lastOk.detail`). (3) Assistants : la liste des étapes est fixe sous le titre, hors de la partie qui défile (`.steps-bar`), une pastille dit le document
+  (`wizard.role.source|target`, l'ancienne phrase en infobulle), chaque étape s'ouvre en haut (`focus({ preventScroll: true })`, puis `scrollTop = 0`).
+- **Lot 2, un seul jeu de composants** (`js/ui.js`, `css/style.css`). (4) **Un seul bleu plein par écran** : « Fermer » est toujours neutre (`closeButtons`), le bouton de création de la barre d'outils est neutre dès qu'une carte existe.
+  (5) **Un seul grisé, qui dit pourquoi** : `off(why)` rend `aria-disabled="true"`, `title` et `data-why` (pas `disabled` : le bouton reste atteignable au clavier et lu) ; `setOff(node, why)` le pose ou le retire ; `lockBox(label, box, why)` pour une
+  case ou un choix (la case est `disabled`, la raison sur son libellé, plus un texte pour lecteur d'écran). Un clic sur un élément grisé n'agit pas et montre sa raison dans une bulle (`.why-bubble`, écoute en capture sur le document, 6 s). Rendu :
+  pointillé, texte gris, sans transparence. **Règle : un bouton grisé a une raison** (`why.owner`, `why.readOnly`, `why.noReception`, `common.tickFirst`, ou une raison propre) ; `smallButton(…, { disabled, title })` et l'option `why` d'un bouton de
+  pied de fenêtre (`setButtons`) le font. Les trois onglets sont grisés dans `index.html` tant que le widget n'écoute pas (« Le widget se charge »), puis `start()` les libère ; hors de Grist ou démarrage raté, ils disent pourquoi
+  (`start.tabs.outside`, `start.tabs.stopped`). **Playwright (1.56 en CI, 1.63 ici) compte `aria-disabled="true"` comme désactivé** (`isDisabled()`, et `click()` attend). (6) **Un seul écran vide** : `emptyState({ icon, title, text, action })` (icône,
+  titre, phrase, bouton) ; tant qu'il n'y a ni carte ni réception perdue, la barre d'outils disparaît et le bouton de création, bleu, vient au centre ; même forme pour la page ouverte hors de Grist (adresse à copier). (7) **Tailles** : boutons de
+  30 px, 26 px dans une barre d'outils, 24 px pour un petit bouton ; aucune zone de clic sous 24 px (liens, choix de liste, cases, lignes de fiche). Icône manquante réparée, et `tests/unit/icons.test.mjs` vérifie que toute icône demandée par un écran
+  est dessinée dans la feuille de style.
+- **Lot 3, des mots plus courts.** (8) **Une demande d'accord tient en trois phrases** (ce qui se passe, ce qui reste, si cela s'annule) ; le reste est sous « Détails » : `confirmDialog({ body, details })`, `detailsFold(details)`. Treize fenêtres
+  réécrites (table d'état, nouvelle table, historique effacé des deux côtés, arrêter la réception, couper le lien, fusionner les doublons, débloquer la file des deux écrans, formules, clés en double, ajouter le widget, reprendre un destinataire).
+  (9) **Textes repliés** : un texte long porte le signe « ¶ » dans `i18n/*.json` et se rend par `brief(key, vars, id)` (l'essentiel, puis « En savoir plus ») : aide de l'historique des envois (trois lignes d'historique visibles au lieu d'une), aide
+  de l'Échange, avis du lien public, colonnes d'une table existante, lien du formulaire, « page à garder ouverte » des deux côtés, reprise renforcée. **Noms courts** : plus d'identifiant de document dans un titre ni dans une ligne d'historique
+  (`hookShown`, `eventWho`), « Révoquer ce destinataire ? » (ou « ce participant »), le nom dans le corps. **Laissés entiers, par choix** : le tutoriel intégré (c'est une documentation), les consignes par rôle (elles partent telles quelles dans les
+  courriels), le message d'erreur « Grist n'a pas répondu » (une panne se lit en entier).
+- **Lot 4, le parcours.** (10) **Créer (ou modifier) un export en deux étapes** (`js/source/export-wizard.js` : Tables, Contenu ; `showContent`) : l'étape Contenu s'ouvre repliée, **une ligne par table** qui dit ce qui part et nomme ce qui ne part pas
+  (`tableSummary` : colonnes, lignes, « ne part pas : … » pour les colonnes décochées et celles que Grist ne laisse pas recopier, « liens gardés vers : … » ou le nombre de Références envoyées en texte) ; « Choisir les colonnes » déplie la liste,
+  l'avis des pièces jointes, celui des colonnes binaires et les colonnes Référence de la table ; « Filtrer les lignes » comme avant ; « Réglage avancé » (`advancedFold`) range « Envoyé avec les données » et « Pour la suite », replié tant que rien
+  n'y est coché, son titre dit combien de réglages le sont, ouvert d'emblée quand l'export modifié en a ; le **nom de l'export est en bas du même écran**, déjà rempli (`nameField` : il suit les tables tant que la personne n'y a pas écrit) ; le bouton
+  est « Créer l'export » (ou « Enregistrer »). Les règles d'un Échange administré (`rulesBlock`) sont à cette étape. (11) **Réglages en deux groupes** (`openSettings`, `js/main.js`) : « Pour moi, sur ce navigateur » (langue, thème), « Pour ce
+  document » (table d'état : `statusRow` de `js/target/status.js`, bouton grisé avec sa raison sans réception ou en lecture seule ; diagnostic, son explication avec « Voir ce qui sera copié ») ; crédits repliés (« Crédits et version (Sync+ x.y.z) »).
+- **Essais : ce qui a changé de forme** (`tests/e2e/shared.mjs`) : `openColumns()` déplie le choix des colonnes de chaque table, `openAdvanced()` le réglage avancé ; un essai qui coche une colonne, une Référence ou un élément déplie d'abord. Un texte
+  passé sous « Détails » ou « En savoir plus » ne se lit qu'après un clic sur son `summary`. Deux fenêtres empilées (Réglages et sa demande d'accord) : viser chacune par son nom (`getByRole('dialog', { name })`). Captures du tutoriel refaites, une de
+  plus (`03a-source-contenu`, l'étape repliée) ; `auto-heberger-hors-de-grist` et `-instance-absente` refaites (`tests/tools/figures-auto-hebergement.mjs`). **Six gestes des essais étaient faux après les quatre lots, aucun défaut du widget** : `openColumns()`
+  comptait les boutons repliés avant que l'étape soit dessinée ; quatre clics sur `summary` dans l'historique des envois en trouvaient deux (l'aide y est repliée) ; une raison de choix grisé lue à deux endroits ; deux cases lues avant de déplier ; une
+  expression régulière sans `\s:\s`. **Pour les trouver d'un coup** : chaque série seule, l'une après l'autre, sans s'arrêter au premier échec (`ONLY_<SÉRIE>=1`, 26 séries, environ 27 minutes), puis le parcours d'une traite.
+- **Outil ajouté** : `tests/tools/textes-des-essais.mjs <référence git>` (voir « Règles de code et d'essais ») : il a trouvé quatre attentes périmées avant le parcours.
+- **Non mesuré** : Firefox, le Grist d'Antoine et DINUM, un lecteur d'écran, un panneau de moins de 420 px. **À reporter** dans le mode « un seul fichier » (branche `claude/project-thread-xoobyx`) avant sa fusion.
+- Testé : 742 essais unitaires et `npm run check` verts ; 26 séries e2e seules, une par une, puis le **parcours complet d'une traite, 118 étapes, vert** (vrai Grist 1.7.23, environ 47 minutes, avec les captures du tutoriel). **Relire les captures
+  a trouvé ce que ni les essais ni la mesure n'avaient vu** : deux boutons bleus sur une carte de réception d'avant les clés de signature (« Ajouter le widget… » et « Renforcer la sécurité ») ; corrigé après le parcours (`oneBlue`), avec un contrôle
+  dans `renfSteps` ; séries RENF, STRUCTURE, WIDGETPAGE, NEWCOLS et MULTI repassées sur ce correctif, vertes (le parcours complet n'a pas été relancé : seule une classe CSS de bouton change). Mesure finale sur cette version : 83 écrans, aucun échec.
 
 ## Versions précédentes
 
@@ -458,6 +506,7 @@ L'« État » complet de chaque version est dans `docs/historique-versions.md`, 
 sujet, y chercher** (`grep -n "<mot>" docs/historique-versions.md`) : chaque entrée garde les faits vérifiés dans Grist, les pièges des
 essais et les décisions d'Antoine sur ce sujet.
 
+- **V0.33.1** (22 décembre 2026) : audit externe, lot 7 : entretien, et un défaut du démarrage trouvé par le parcours
 - **V0.33.0** (22 décembre 2026) : audit externe, lot 6 : colonne renommée suivie, rattachement par plusieurs colonnes, durée de conservation du journal
 - **V0.32.0** (22 décembre 2026) : audit externe, lot 4 : savoir si les tables sont à jour, dans la carte et hors du widget
 - **V0.31.9** (22 décembre 2026) : audit externe, lot 3 : une note écrite par deux postes ne perd plus un choix

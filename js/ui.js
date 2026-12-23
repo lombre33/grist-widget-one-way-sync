@@ -51,6 +51,14 @@ export function setOff(node, why) {
   for (const name of ['aria-disabled', 'title', 'data-why']) node.removeAttribute(name);
   for (const [name, value] of Object.entries(off(why))) node.setAttribute(name, value);
 }
+// Une carte n'a qu'un bouton bleu plein : le premier dans l'ordre de lecture (parmi ceux qu'on peut cliquer), les autres deviennent
+// neutres. Plusieurs avis d'une même carte peuvent chacun proposer un geste.
+export function oneBlue(card) {
+  const blues = [...card.querySelectorAll('.btn-primary')];
+  const kept = blues.find(b => b.getAttribute('aria-disabled') !== 'true') || blues[0];
+  for (const b of blues) if (b !== kept) b.classList.remove('btn-primary');
+  return card;
+}
 // Case ou bouton radio qu'on ne peut pas changer : la case reste `disabled` (le navigateur la dessine et la garde), son libellé porte
 // la raison, en info-bulle et pour les lecteurs d'écran. `label` : l'étiquette qui contient la case.
 export function lockBox(label, box, why) {

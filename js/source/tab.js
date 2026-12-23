@@ -44,7 +44,7 @@ import { recipientWizard } from './recipient-wizard.js';
 import { hookDoc, hookShown } from './shown.js';
 import { rulesRefusedNotice } from '../rules-notice.js';
 import {
-  brief, confirmDialog, docLink, el, emptyState, icon, message, noteError, notice as noticeBox, off, pill, redraw, reloading, run, smallButton,
+  brief, confirmDialog, docLink, el, emptyState, icon, message, noteError, notice as noticeBox, off, oneBlue, pill, redraw, reloading, run, smallButton,
 } from '../ui.js';
 import { roleGuide } from '../guide.js';
 import { dateText, t } from '../i18n.js';
@@ -395,7 +395,7 @@ function exportCard(exp, state, open, out) {
   // L'export de retour d'un Échange (reçu d'un autre document) se règle depuis l'onglet Recevoir.
   // Un seul bouton principal par carte, l'étape suivante : ajouter un premier destinataire, ou
   // celui d'une invitation en attente.
-  return el('article', { class: 'card', 'data-export': exp.id },
+  return oneBlue(el('article', { class: 'card', 'data-export': exp.id },
     el('div', { class: 'card-head' }, el('strong', {}, exp.name), statusPill(status, tone, { n: n + (exp.public ? 1 : 0) })),
     el('p', { class: 'muted small' }, tablesLine(exp)),
     keyNotice(exp, state),
@@ -411,7 +411,7 @@ function exportCard(exp, state, open, out) {
       exp.retour ? null : wizardButton(t(exp.echange ? 'send.action.addParticipant' : 'send.action.addPerson'), 'plus', () => openRecipient(exp), { primary: !rows.length, ownerOnly }),
       exp.retour ? null : wizardButton(t('send.action.edit'), 'edit', () => exportWizard(exp, renderSource), { ownerOnly }),
       actionButton(t('send.action.load'), 'send', load, ownerOnly, out, { reason: n ? '' : t('send.load.nobody') }),
-      actionButton(t('send.action.delete'), 'trash', () => deleteExport(exp), ownerOnly, out, { kind: 'btn-danger-text' })));
+      actionButton(t('send.action.delete'), 'trash', () => deleteExport(exp), ownerOnly, out, { kind: 'btn-danger-text' }))));
 }
 
 // Les deux gestes de l'avis des colonnes ajoutées : les envoyer (l'export est enregistré avec elles, la table renvoyée), ou les ignorer.

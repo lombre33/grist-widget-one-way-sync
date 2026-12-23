@@ -6,6 +6,45 @@ limites dites. La plus récente d'abord ; les deux dernières sections regroupen
 `CLAUDE.md`, « Versions précédentes »). Un chemin de fichier cité par une entrée ancienne peut avoir changé depuis (voir la carte
 des modules, `docs/06-architecture.md`).
 
+## V0.33.1 (22 décembre 2026, audit externe, lot 7 : entretien, et un défaut du démarrage trouvé par le parcours)
+
+V0.33.1 (fin de l'audit externe, constats M5 à M8 ; même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). **Moteur 5.11.1** (correctif : port, tables, codes (`CODE_FORMAT` 2) et texte des formules de `Synchro` inchangés,
+`formulas-golden` vert ; mêmes noms exportés ; dit dans `GFS-ETAT.md`). Rien ne change à l'écran ni dans un document, sauf le défaut du démarrage ci-dessous (écran seul, `js/main.js`).
+- **Défaut du widget trouvé par le parcours complet, corrigé : un onglet cliqué pendant le démarrage était recouvert par l'accueil** (`openFirstScreen`, `js/main.js`). `ready` passait à vrai AVANT les dernières lectures du premier écran
+  (`lostSynchro` et `isOwnerHere` : la liste des webhooks ; `readLost` : les partages) : un onglet cliqué pendant ces lectures était dessiné par son clic, puis l'accueil le recouvrait, l'onglet restant marqué choisi. Visible dans un document sans
+  rôle (accueil à deux tuiles, dont une table `Synchro` sans export) quand Grist répond lentement ; un second clic suffisait. Maintenant toutes les lectures passent avant `ready` (`roleTab`) : de la décision au dessin, plus aucune attente ; un clic
+  fait avant est honoré à la décision (`picked`), un clic fait après dessine lui-même. **C'était l'aléa de `protectSteps` noté depuis la 0.28.2** (« l'écran montre l'accueil », après une série lourde : le serveur chargé élargit la fenêtre), pris
+  à tort pour un rechargement de Grist ou l'état du serveur. Rejoué à coup sûr dans `protectSteps` (les requêtes `/webhooks` retardées de 2,5 s par `page.route`, clic une seconde après la première ; contre-épreuve : échoue sur le code
+  d'avant). **Règle, deux fois vérifiée ce jour** (voir aussi la V0.33.0) : un aléa d'e2e qui dépend de la charge est d'abord une course du widget à chercher ; l'écran au moment de l'échec et l'historique des actions du document le disent.
+- **Contrôle statique à chaque push (M7)** : `npm run check` (`tsc -p jsconfig.json`, TypeScript 7.1.2 en dépendance de développement ; `allowJs`, `checkJs`, `noEmit`, `strict` faux, `noUnusedLocals`) lit le JavaScript **tel qu'il est servi** : noms
+  importés qui n'existent pas, arguments en trop, noms jamais lus. Rien n'est compilé, **le widget reste sans dépendance ni étape de construction**. Étape `types` de `.github/workflows/tests.yml`. `tests/tools/types/grist.d.ts` déclare l'objet
+  `grist` de la page ; quelques notes de types JSDoc là où TypeScript ne devine pas (`/** @type {any} */`). Trouvé au premier passage : aucun défaut de comportement, six noms jamais lus (retirés). **Règle** : un fichier découpé ou une fonction
+  déplacée se vérifie par `npm run check` (les imports devenus inutiles et les noms oubliés y sortent).
+- **Pas de formateur automatique, par choix (M5, M7), à dire à Antoine** : reformater tout `js/` à largeur fixe aurait allongé des fonctions au-delà du seuil de 80 lignes de l'outil d'audit et produit un diff d'environ 18 000 lignes sans rien
+  changer. À la place, une garde : **aucune ligne de `js/` ne dépasse 200 caractères** (`tests/unit/lines.test.mjs` ; quarante lignes coupées, la plus longue en faisait 488 ; la liste des mots refusés dans une formule est un tableau,
+  `FORBIDDEN_WORDS`). 11 % des lignes dépassent toujours 120 caractères : inchangé. Un reformatage complet reste possible s'il le demande.
+- **Journal des versions du moteur hors du code (M5)** : `js/engine/VERSIONS.md` (la plus récente d'abord ; `tests/unit/engine.test.mjs` vérifie que sa première entrée est `ENGINE_VERSION`) ; `js/engine/version.js` ne garde que la règle et la
+  constante (16 lignes). **Une montée de version du moteur s'écrit dans `VERSIONS.md`**, plus dans `version.js`. Les commentaires qui racontaient l'histoire (dates, numéros de version, « Antoine a demandé ») sont réécrits au présent : un
+  commentaire dit ce que fait le code et pourquoi, l'histoire est ici et dans `docs/historique-versions.md`.
+- **`SECURITY.md` : « L'essentiel, en deux pages » en tête (M6)** : ce que le widget lit et écrit, qui peut quoi, les risques acceptés, ce que l'administrateur de l'instance doit régler ; le détail suit, inchangé.
+- **Ce fichier allégé (M6), choix du coordinateur du projet, pas d'Antoine (dit dans le fil, il peut le changer ; `git` garde l'ancien)** : les entrées « État précédent » sont dans `docs/historique-versions.md`, **telles quelles**, et ce
+  fichier n'en garde qu'une ligne par version (« Versions précédentes », plus bas) : 353 ko ramenés à 54 ko. **La règle pour la suite** est dite en tête de « Versions précédentes ». Les renvois des sections du haut vers une ancienne entrée nomment sa version.
+- **Plus gros fichiers découpés (M8), à l'identique** (déplacements vérifiés ligne à ligne, `npm run check`) : `js/engine/target/loop.js` (1 247 lignes ramenées à 667) garde le passage et la recopie ; le rythme est dans `target/due.js`
+  (`due`, `dueHidden`, `markOwnWrites`, `comparing`, `looking`), le dépliage et les sceaux dans `target/unpack.js` (`unpack`, `sealing`, `trusted`, `pull`), les colonnes des destinations dans `target/columns.js` (`prepareColumns`), l'état
+  commun dans `target/pass-state.js` (`state`, `watch`, `looks`, et `run` : les compteurs qui étaient des variables du module sont des champs, un module ne pouvant pas affecter la variable d'un autre). `loop.js` réexporte `state`, `comparing`
+  et `looking` : aucun import d'écran ni de GFS ne change. `js/target/tab.js` (888 lignes ramenées à 722) : l'historique dans `js/target/history.js`, les grilles de valeurs dans `js/target/values.js`. **`js/source/tab.js` (807 lignes) est
+  laissé** : ses cartes de fin dépendent de l'onglet dans les deux sens (import circulaire), l'audit disait « à surveiller plus qu'à corriger ».
+- **Hors code, pour Antoine (M10)** : une relecture humaine indépendante du cœur de confiance (`trust.js`, `journal.js`, règles d'accès, environ 1 500 lignes) avant une V1 diffusée largement. **M1 (code de contrôle de 6 caractères) : laissé,
+  décision close.** L'audit externe est traité en entier (lots 1 à 7, V0.31.7 à V0.33.1).
+- **Outil d'essai remis d'accord** : le mode `BEFORE=1` de `tests/e2e/silencieux.mjs` (le widget servi avec l'ancien texte des deux boucles, pour voir une panne avant et après) ne retrouvait plus la boucle de recopie depuis la 0.32.0 et
+  servait donc le texte d'aujourd'hui sans le dire. Texte d'avant refait, et chaque remplacement doit maintenant changer quelque chose, sinon l'outil s'arrête (`old`). **Règle** : un essai qui réécrit le code servi vérifie que sa réécriture s'applique.
+- **Essai corrigé après la poussée (22 décembre, sans changement du widget ni de version)** : l'un des deux parcours de la CI de la 0.33.1 s'est arrêté dans `exchangeSteps` (« retour à l'Échange à deux », `'plusieurs' !== ''`). L'essai
+  attendait le webhook du participant retiré, puis lisait aussitôt le formulaire de retour et la marque `HUB`, que `removeRecipient` n'écrit qu'après (webhook, clés, journal, note, marque : cinq écritures à la suite). Rejoué dans un vrai Grist, la
+  liste des webhooks retardée de 2,5 s : la marque vaut encore `plusieurs` juste après le webhook, le widget la retire seul 5 s plus tard. L'essai attend maintenant chaque effet. **Règle** : après une action du widget, un essai attend chaque
+  effet qu'il lit ; l'attente du premier ne vaut pas pour les suivants. **Limite connue, laissée** : une page fermée entre le webhook et la marque laisse l'Échange marqué « à plusieurs » (l'écho n'est plus tu, et A garde cochées les lignes Supprime au lieu de les effacer ; lu dans le code, pas essayé).
+- Testé : unit 741, `npm run check` sans erreur ; vrai Grist 1.7.23 : `ONLY_PROTECT=1` (échoue sur le démarrage d'avant, passe sur le nouveau) ; **parcours e2e complet vert d'un seul tenant, 118 étapes** (depuis ce worktree, sur le code final,
+  avec la 0.33.0, étape Protection comprise, 40 minutes). Un premier parcours, avant le correctif du démarrage, avait passé 101 étapes puis s'était arrêté sur ce défaut.
+
 ## V0.33.0 (22 décembre 2026, audit externe, lot 6 : colonne renommée suivie, rattachement par plusieurs colonnes, durée de conservation du journal)
 
 V0.33.0 (suite de l'audit externe, « cas limites » ; même consigne d'Antoine : « tu peux tout traiter sauf le M1 »). **Moteur 5.11.0** (mineure : ajouts ; port, noms de tables, codes (`CODE_FORMAT` 2) inchangés ;

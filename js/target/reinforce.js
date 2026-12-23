@@ -1,6 +1,6 @@
 // CIBLE : « Renforcer la sécurité » d'un partage branché avant les clés de signature. Rien n'est imposé : tant que la
 // personne ne fait rien, l'envoi arrive comme avant. Les états viennent de `renfState` (moteur) ; ici, les avis de la
-// carte et leurs boutons. Vocabulaire : « renforcer » est une suggestion, jamais un ordre.
+// carte et leurs boutons. Vocabulaire : « renforcer » est une suggestion, jamais un ordre (son bouton reste neutre).
 import { GRACE_DAYS, graceEnd, renfState } from '../engine/logic/reinforce.js';
 import { revertReinforcement } from '../engine/target/receive.js';
 import { confirmDialog, notice, run, smallButton } from '../ui.js';
@@ -34,7 +34,7 @@ export function reinforceNotes(group, { rerender, out, readOnly = false }) {
   const make = ({ tone, title, lines, actions = [] }) => notice({ tone, title, lines, 'data-renf': kind, actions });
   switch (kind) {
     case 'suggest':
-      return make({ tone: 'info', title: t('recv.renf.suggest.title'), lines: [t('recv.renf.suggest.body'), t('recv.renf.suggest.safe')], actions: [act(t('recv.renf.start'), start, true)] });
+      return make({ tone: 'info', title: t('recv.renf.suggest.title'), lines: [t('recv.renf.suggest.body'), t('recv.renf.suggest.safe')], actions: [act(t('recv.renf.start'), start)] });
     case 'pending':
       return make({
         tone: 'info', title: t('recv.renf.pending.title'), lines: [t('recv.renf.pending.body', { end, days: GRACE_DAYS }), t('recv.renf.pending.safe')],

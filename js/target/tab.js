@@ -35,7 +35,7 @@ import { sourceLine } from './source-line.js';
 import { history } from './history.js';
 import { changeHead, diffGrid, fold, keepOpen, miniGrid, more, opened, valuesRow } from './values.js';
 import {
-  brief, confirmDialog, copyField, durationText, el, emptyState, errorText, icon, message, noteError, notice, off, pill, redraw,
+  brief, confirmDialog, copyField, durationText, el, emptyState, errorText, icon, message, noteError, notice, off, oneBlue, pill, redraw,
   reloading, run, smallButton,
 } from '../ui.js';
 import { roleGuide } from '../guide.js';
@@ -396,7 +396,7 @@ async function copyReport(out) {
 function syncCard(group) {
   const { note } = group;
   const [status, tone] = cardStatus(group);
-  return el('article', { class: 'card', 'data-journal': group.journal },
+  return oneBlue(el('article', { class: 'card', 'data-journal': group.journal },
     el('div', { class: 'card-head' }, el('strong', {}, note.name), pill(t(`recv.status.${status}`), tone)),
     freshLine(group, status),
     cardOrigin(group),
@@ -408,7 +408,7 @@ function syncCard(group) {
     note.tables.map(entry => [reviewBlock(group, entry), gapBlock(group, entry), driftBlock(group, entry), matchBlock(group, entry), linksBlock(group, entry)]),
     group.waiting ? null : history(group),
     el('div', { class: 'report-out' }),
-    cardActions(group));
+    cardActions(group)));
 }
 
 // Boutons d'une réception. Ceux de tous les jours restent sur la carte ; ceux qui servent rarement (refaire le lien, effacer

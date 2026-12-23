@@ -935,7 +935,7 @@ try {
     await openWidget(src.url);
     const history = widget().locator('.history', { hasText: 'Historique des envois' });
     await history.waitFor();
-    await history.locator('summary').click();
+    await history.locator(':scope > summary').click();
     await history.getByText(/reçoit désormais cet export/).waitFor();
     await history.getByText(/Envoi de 3 lignes à tous les destinataires actifs/).waitFor();
     await shot('28-source-historique', 'card');
@@ -1075,7 +1075,7 @@ try {
     // SOURCE : l'historique des envois est effacé de la note, le destinataire reste branché.
     await openWidgetTab(src.url, 'Envoyer');
     const sent = widget().locator('details.history', { hasText: 'Historique des envois' });
-    await sent.locator('summary').click();
+    await sent.locator(':scope > summary').click();
     await sent.getByText(/reçoit désormais cet export/).waitFor();
     await sent.getByRole('button', { name: 'Effacer l’historique' }).click();
     await dialog().getByText(/La liste des événements de cet export/).waitFor();
@@ -1108,7 +1108,7 @@ try {
     await openWidgetTab(src.url, 'Envoyer');
     const history = widget().locator('details.history', { hasText: 'Historique des envois' });
     await history.waitFor();
-    await history.locator('summary').click();
+    await history.locator(':scope > summary').click();
     await history.getByText(/Envoi de 3 lignes à tous les destinataires actifs/).waitFor();
     const last = history.locator('[data-last-send]');
     const lastTime = async () => new Date(await last.locator('time').getAttribute('datetime')).getTime();
@@ -1134,7 +1134,7 @@ try {
     await waitFor(async () => Math.abs(await lastTime() - second) <= 1000, 'ligne du dernier envoi mise à jour sans clic', 90000);
     assert.equal(await history.locator('[data-last-send]').count(), 1, 'une seule ligne de dernier envoi');
     // L'état du destinataire dit la même chose (même source : Grist).
-    await widget().getByText(/Dernier envoi déposé : /).first().waitFor();
+    await widget().getByText(/Dernier envoi déposé\s:\s/).first().waitFor();
     // Effacer l'historique : les événements du widget partent, le dernier envoi ordinaire (état de Grist) reste visible.
     await history.getByRole('button', { name: 'Effacer l’historique' }).click();
     await dialogButton('Effacer l’historique').click();
@@ -1382,6 +1382,8 @@ try {
     await openWidgetTab(dst.url, 'Recevoir');
     await widget().locator('[data-renf="suggest"]').waitFor({ timeout: 60000 });
     await widget().getByText('Rien ne s’arrête et rien n’est imposé').waitFor();
+    assert.deepEqual(await widget().locator('article.card .btn-primary').allInnerTexts(), ['Ajouter le widget à la page de Fiches'],
+      'un seul bouton bleu sur la carte : le geste que son état demande, pas la suggestion');
     await shot('32-renforcer-cible-suggestion', 'card');
 
     // SOURCE : « Renforcer la sécurité » prépare l'invitation qui remplace l'envoi.
@@ -1451,7 +1453,7 @@ try {
     await openWidgetTab(src.url, 'Envoyer');
     await widget().locator('[data-renf="suggest"]').waitFor({ state: 'detached' });
     const history = widget().locator('details.history', { hasText: 'Historique des envois' });
-    await history.locator('summary').click();
+    await history.locator(':scope > summary').click();
     await history.getByText(/sécurité renforcée/).waitFor();
     step('Renforcer la sécurité : suggestion des deux côtés, invitation qui remplace l\'envoi, ancien envoi accepté pendant l\'attente, retour à l\'ancien fonctionnement, approbation, première livraison signée, partage renforcé');
   }
@@ -1812,8 +1814,10 @@ try {
     const echange = dialog().getByRole('radio', { name: /Dans les deux sens/ });
     await echange.waitFor();
     assert.equal(await echange.isDisabled(), true, 'l\'Échange est grisé pour une table de résumé');
+    const whySummary = new RegExp(`${SUMMARY} est une table de résumé`);
+    await dialog().locator('label[data-why]', { has: widget().getByRole('radio', { name: /Dans les deux sens/ }) }).getByText(whySummary).waitFor({ state: 'attached' }); // la raison est sur le choix grisé
     await dialog().getByRole('button', { name: /Aide\s:\sDans les deux sens/ }).click();
-    await dialog().getByText(new RegExp(`${SUMMARY} est une table de résumé`)).waitFor();
+    await dialog().getByRole('note').getByText(whySummary).waitFor();
     await dialogButton('Annuler').click();
     step('Résumé : l\'Échange est grisé pour une table de résumé, avec la raison');
 
@@ -2145,12 +2149,13 @@ try {
     // « Modifier » remet l'export d'accord (le type de Region) et pose la case : les colonnes ajoutées partent ensuite seules.
     await button('Modifier').click();
     await dialogButton('Continuer').click();
+    await openColumns();
     assert.ok(await dialog().getByRole('checkbox', { name: 'Commune' }).first().isChecked(), 'la colonne renommée est déjà celle de l\'export');
     const auto = dialog().getByRole('checkbox', { name: 'Envoyer aussi les futures colonnes que j’ajouterai à ces tables' });
-    assert.ok(!(await auto.isChecked()), 'décochée d\'emblée : une colonne ajoutée ne part pas sans accord');
     assert.ok(!(await auto.isVisible()), 'repliée sous « Réglage avancé »');
     await dialog().getByText('rien n’est coché').waitFor();
     await openAdvanced();
+    assert.ok(!(await auto.isChecked()), 'décochée d\'emblée : une colonne ajoutée ne part pas sans accord');
     await auto.check();
     await dialog().getByText('1 réglage coché').waitFor();
     await dialogButton('Enregistrer').click();
@@ -2600,8 +2605,8 @@ try {
     await dialogButton('Continuer').click();
     const elements = dialog().locator('.opts', { hasText: 'Mise en forme des colonnes' });
     const send = dialog().getByRole('checkbox', { name: 'Ordre et colonnes cachées de la page' });
-    assert.ok(!(await send.isChecked()), 'décochée d\'emblée : elle change l\'affichage chez le destinataire');
     await openAdvanced();
+    assert.ok(!(await send.isChecked()), 'décochée d\'emblée : elle change l\'affichage chez le destinataire');
     assert.match(await elements.innerText(), /1\stable concernée/);
     await send.check();
     if (process.env.SHOTS) await dialog().screenshot({ path: join(process.env.SHOTS, 'mise-en-page-1-case.png') });
