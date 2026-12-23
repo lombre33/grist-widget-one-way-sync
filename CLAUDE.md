@@ -495,6 +495,18 @@ l'audit** : un texte « long » ne compte que ce qui se voit (l'audit comptait a
   a trouvé ce que ni les essais ni la mesure n'avaient vu** : deux boutons bleus sur une carte de réception d'avant les clés de signature (« Ajouter le widget… » et « Renforcer la sécurité ») ; corrigé après le parcours (`oneBlue`), avec un contrôle
   dans `renfSteps` ; séries RENF, STRUCTURE, WIDGETPAGE, NEWCOLS et MULTI repassées sur ce correctif, vertes (le parcours complet n'a pas été relancé : seule une classe CSS de bouton change). Mesure finale sur cette version : 83 écrans, aucun échec.
 
+## Consignes GFS 010, 011 et 013 (23 décembre 2026, détail pour GFS dans `GFS-ETAT.md`)
+
+La 012 est remplacée par la 013 : ne pas la lire.
+- **013, moteur 5.11.2** (correctif, rien de visible) : les neuf fonctions de complexité 16 à 24 sont coupées (`planUnpack`, `parseLot`, `due`, `glance`, `copyTable`, `tallyReport`, `consolidate`, `passAll`, `saveChosenExport`), mêmes résultats
+  (comparés en masse à `c6f24ca`, `formulas-golden` intact). **Plus aucun `.catch()` vide dans le moteur** : `.catch(harmless('pourquoi'))` (`js/engine/harmless.js`, règle 7 du `README` du moteur), ou une trace `console.warn` quand l'erreur compte.
+  Restent deux `.catch(() => {})` dans des écrans (`js/tab-link-ui.js`, `js/target/tab.js`). Mesure : `GWAUDIT_DIR=<dépôt de l'outil> node tests/tools/mesure-moteur.mjs` (89 fichiers, complexité 15 au plus).
+- **010, composants du kit 0.52.0** : Antoine, 23 décembre : « pour l'instant le A. Mais on garde en tete que l'on basculera peut etre intégrer mieux dans GFS et son kitplus tard ». **On garde nos composants** (aucun `kit/`, aucune dépendance, aucun lien
+  avec GFS dans le code), recalés sur les valeurs du kit dans `css/style.css` ; `tests/unit/composants.test.mjs` les garde (tailles, graisse, grisé sans transparence, contraste, écran vide, onglet, titre de section). Reste différent, dit dans `GFS-ETAT.md` :
+  `.btn-danger` plein, curseur « interdit » d'un grisé le temps d'une action, barre d'onglets de 40 px, bouton de 30 px par défaut. **Piège** : le survol de `.btn` donne le fond creusé ; un bouton plein ou sans cadre (`.btn-danger`, `.btn-link`)
+  doit redire son fond au survol (texte blanc sur fond clair sinon).
+- **011** : revue des dépendances (rien dans le widget que `grist-plugin-api.js` ; TypeScript 7.1.2 ; **Playwright 1.66.1**, montée sur la demande d'Antoine, la CI de l'intégration repasse sur `ubuntu-latest`). Section « Dépendances : pourquoi celle-là » de `GFS-ETAT.md`.
+
 ## Versions précédentes
 
 **Règle** : ce fichier ne garde que l'« État » de la dernière version. À chaque nouvelle version, l'« État » en cours part en tête de
